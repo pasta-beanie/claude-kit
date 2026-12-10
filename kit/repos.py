@@ -1,0 +1,99 @@
+"""repos: every git repo in the workspace, and which ones need attention.
+
+  repos              repos with uncommitted work, unpushed commits, no remote, or no commits yet
+  repos --all        every repo, clean ones too
+  repos --remote     also ask each remote whether it answers (network; slower)
+  repos --json
+
+Reads only: no fetch, no commit, no stash.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from .common import SKIP_DIRS, WORKSPACE, run
+
+
+def find_repos(root: Path = WORKSPACE) -> list[Path]:
+    out = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        p = Path(dirpath)
+        if ".git" in dirnames or ".git" in filenames:
+            if ".claude" not in p.parts:                # Claude worktrees belong to their repo
+                out.append(p)
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and d != ".claude"]
+    return sorted(out)
+
+
+def state(repo: Path, remote: bool = False) -> dict:
+    g = ["git", "-C", str(repo)]
+    s = {"path": str(repo.relative_to(WORKSPACE)) if repo != WORKSPACE else ".", "issues": []}
+    head = run(g + ["rev-parse", "--abbrev-ref", "HEAD"]).strip()
+    s["branch"] = head or "(no commits)"
+    if not run(g + ["rev-parse", "--verify", "-q", "HEAD"]).strip():
+        s["issues"].append("no commits yet")
+    porcelain = run(g + ["status", "--porcelain"]).splitlines()
+    s["changed"] = sum(not l.startswith("??") for l in porcelain)
+    s["untracked"] = sum(l.startswith("??") for l in porcelain)
+    if s["changed"]:
+        s["issues"].append(f"{s['changed']} changed")
+    if s["untracked"]:
+        s["issues"].append(f"{s['untracked']} untracked")
+    url = run(g + ["remote", "get-url", "origin"]).strip()
+    s["remote"] = url or None
+    if not url:
+        s["issues"].append("no remote")
+    up = run(g + ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]).strip()
+    if up:
+        lr = run(g + ["rev-list", "--left-right", "--count", f"{up}...HEAD"]).split()
+        if len(lr) == 2:
+            behind, ahead = int(lr[0]), int(lr[1])
+            s["ahead"], s["behind"] = ahead, behind
+            if ahead:
+                s["issues"].append(f"{ahead} unpushed")
+            if behind:
+                s["issues"].append(f"{behind} behind (as of the last fetch)")
+    elif url and head and head != "HEAD":
+        s["issues"].append(f"branch {head} has no upstream")
+    last = run(g + ["log", "-1", "--format=%ct"]).strip()
+    s["last_commit_days"] = round((time.time() - int(last)) / 86400, 1) if last else None
+    others = [b for b in run(g + ["branch", "--format=%(refname:short)"]).split() if b != head]
+    s["other_branches"] = len(others)
+    if remote and url:
+        ok = run(["git", "ls-remote", "--exit-code", "-h", url], timeout=15) != ""
+        s["remote_ok"] = ok
+        if not ok:
+            s["issues"].append("remote does not answer")
+    return s
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="repos", description=__doc__.split("\n")[0])
+    ap.add_argument("--all", action="store_true")
+    ap.add_argument("--remote", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    repos = find_repos()
+    with ThreadPoolExecutor(8) as ex:
+        S = list(ex.map(lambda r: state(r, a.remote), repos))
+    if a.json:
+        print(json.dumps(S, indent=1))
+        return 0
+    show = S if a.all else [s for s in S if s["issues"]]
+    width = max((len(s["path"]) for s in show), default=10)
+    for s in show:
+        age = "" if s["last_commit_days"] is None else f"{s['last_commit_days']:>5.0f} d"
+        print(f"{s['path']:<{width}}  {s['branch'][:18]:<18} {age:>7}  {', '.join(s['issues']) or 'clean'}")
+    clean = len(S) - sum(bool(s["issues"]) for s in S)
+    print(f"\n{len(S)} repos, {clean} clean" + ("" if a.remote else ". Add --remote to check the remotes answer."))
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(main())
