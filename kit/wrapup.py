@@ -1,0 +1,90 @@
+"""wrapup: the end-of-session checklist. What did this session leave behind?
+
+  wrapup             for the repo you're in: uncommitted and unpushed work, a guard check of
+                     what would be pushed, servers and processes still running from the
+                     workspace, Claude worktrees, disk, and the kit's own Ears/Eyes files
+  wrapup PATH        for another repo
+
+Reads only. Each line is a thing done (ok) or a thing to deal with (!!).
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from . import checkup, guard, repos
+from .common import WORKSPACE, human, run
+from .space import du, free_gb
+
+KIT = Path(__file__).resolve().parents[1]
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="wrapup", description=__doc__.split("\n")[0])
+    ap.add_argument("path", nargs="?", default=".")
+    a = ap.parse_args(argv)
+    L, todo = [], 0
+
+    def line(ok: bool, text: str):
+        nonlocal todo
+        todo += not ok
+        L.append(f"  {'ok' if ok else '!!'}  {text}")
+
+    top = run(["git", "-C", a.path, "rev-parse", "--show-toplevel"]).strip()
+    if top:
+        repo = Path(top)
+        s = repos.state(repo) if WORKSPACE in repo.parents or repo == WORKSPACE else None
+        L.append(f"Repo: {repo.name} ({s['branch'] if s else '?'})")
+        if s:
+            line(not s["changed"], f"{s['changed']} uncommitted change(s)" if s["changed"] else "nothing uncommitted")
+            line(not s["untracked"], f"{s['untracked']} untracked file(s): commit, ignore, or leave on purpose"
+                 if s["untracked"] else "no untracked files")
+            if s.get("ahead"):
+                line(False, f"{s['ahead']} commit(s) not pushed")
+            elif s["remote"]:
+                line(True, "everything committed is pushed" if "ahead" in s else "no upstream to compare with")
+            else:
+                line(False, "no remote")
+        stop, look, what, vis, n = guard.check(repo, False)
+        if n:
+            line(not stop, f"guard: {len(stop)} thing(s) that must not be pushed" if stop else
+                 f"guard: nothing secret or oversized in {n} outgoing file(s)" + (f" ({len(look)} to look at)" if look else ""))
+    else:
+        L.append(f"{a.path} is not a git repo")
+
+    procs = checkup.processes()
+    ws = checkup.workspace_procs(procs)
+    listen = [r for r in checkup.listening({p["pid"]: p for p in procs}) if (r["cwd"] or "").startswith(str(WORKSPACE))
+              and r["command"] not in ("claude", "Claude")]
+    L.append("\nStill running from the workspace")
+    if not ws and not listen:
+        line(True, "nothing")
+    for r in listen:
+        line(False, f"port {r['port']}: {r['command']} (pid {r['pid']}, up {r['running']}) in "
+                    f"{Path(r['cwd']).relative_to(WORKSPACE)}: stop it if this session started it")
+    shown = {r["pid"] for r in listen}
+    for p in ws:
+        if p["pid"] not in shown:
+            line(False, f"pid {p['pid']} up {p['running']}: {p['args'][:90]}")
+
+    wt = checkup.worktrees()
+    if wt:
+        old = [w for w in wt if w["age_days"] > 7]
+        L.append("\nClaude worktrees")
+        line(not old, f"{len(wt)} worktree(s)" + (f", {len(old)} untouched for over a week" if old else ""))
+
+    L.append("\nMachine")
+    f = free_gb()
+    line(f >= 20, f"{f:.1f} GB free on the disk")
+    var = KIT / "var"
+    if var.exists():
+        size = du(var)
+        line(size < 2e9, f"the kit's Ears/Eyes/ding files take {human(size)}" + (" (ears prune)" if size >= 2e9 else ""))
+    L.insert(0, (f"{todo} thing(s) to deal with.\n" if todo else "All tidy.\n"))
+    print("\n".join(L))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

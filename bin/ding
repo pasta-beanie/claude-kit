@@ -1,0 +1,7 @@
+#!/bin/bash
+# ding: part of claude-kit (~/Documents/claude/tools/claude-kit). Runs with the kit's own .venv.
+KIT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+PY="$KIT/.venv/bin/python"
+[ -x "$PY" ] || { echo "eyes: the kit has no .venv yet; run $KIT/install.sh" >&2; exit 1; }
+# -P: never import from the caller's folder (a project's own eyes/ folder must not shadow the kit's)
+PYTHONPATH="$KIT" exec "$PY" -P -m kit.ding "$@"
