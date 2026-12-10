@@ -72,6 +72,7 @@ def check(text: str) -> tuple[list[str], list[str], dict]:
     # evidence vs speculation
     labels = re.findall(r"(?im)^(?:#{1,6}\s*|\*\*|_)?\s*(evidence|what we know|the evidence|speculation|"
                         r"what we don't know|my speculation|open questions?)\b", body)
+    labels += [m.lower() for m in re.findall(r"(?i)\((evidence|speculation)\b", body)]     # inline: "(evidence: ...)"
     hedged = sum(len(HEDGES.findall(l)) for l in lines)
     if hedged >= 5 and not any(l.lower().startswith(("speculation", "my speculation", "what we don't", "open question"))
                                for l in labels):
@@ -84,12 +85,12 @@ def check(text: str) -> tuple[list[str], list[str], dict]:
     long_s = []
     units = []
     for p in paras:                                  # list items are read one by one, not as one sentence
-        items = re.split(r"\n(?=\s*(?:[-*+]|\d+[.)])\s)", p)
+        items = re.split(r"\n(?=\s*(?:[-*+→•]|\d+[.)])\s)", p)
         units += [(i, p) for i in items]
     for u, p in units:
         if re.match(r"\s*(\[\^?\w+\]:|\d+\.\s.*https?://)", u):
             continue
-        for s in sentences(re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", u)):
+        for s in sentences(re.sub(r"^\s*(?:[-*+→•]|\d+[.)])\s+", "", u)):
             w = len(s.split())
             words += w
             if w > 35:
