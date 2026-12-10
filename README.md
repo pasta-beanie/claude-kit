@@ -1,8 +1,8 @@
 # claude-kit
 
-A light set of commands that help Claude work on this Mac without wearing it out: hear and see media, check the machine and the Pi, keep track of every repo, stop secrets before a push, and say when a long job ends. All nine are on the PATH (linked into `~/.local/bin`), so they work from any folder.
+A light set of commands that help Claude work on this Mac without wearing it out: hear and see media, check the machine and the Pi, keep track of every repo, stop secrets before a push, say when a long job ends, move big folders to another drive safely, proofread posts, talk OSC, set platform loudness, and sum up the day. All fourteen are on the PATH (linked into `~/.local/bin`), so they work from any folder.
 
-None of them delete, stop, commit or deploy anything. They read and report; what to do about it stays Ben's call. (`ding` is the one exception: it runs the command you hand it.)
+None of them delete, stop, commit or deploy anything. They read and report; what to do about it stays Ben's call. (Exceptions: `ding` runs the command you hand it; `offload` copies, `loud` and `proof --fix-dashes` write new files next to the original, and `osc send` sends what you tell it.)
 
 | Command | What it's for |
 |---|---|
@@ -15,6 +15,11 @@ None of them delete, stop, commit or deploy anything. They read and report; what
 | `pi` | The Raspberry Pi in one look: heat, throttling, services, tunnel, public radio, whether its sonic-bin is behind |
 | `ding` | Run a long command, then a notification and a synthesized chime (rising for done, falling for failed) |
 | `wrapup` | End-of-session checklist: uncommitted and unpushed work, guard, what's still running, disk |
+| `offload` | Copy a big folder to another drive, verify every file by SHA-256, then print (never run) the command to remove the original |
+| `proof` | Check a Substack draft: em dashes, references, evidence vs speculation labels, uncited claims, long sentences, filler, UK/US spelling |
+| `osc` | Listen to, send and rate-watch OSC (TouchDesigner, sonic-bin, EEG bridges), in plain Python |
+| `loud` | Measure LUFS and true peak; write a copy at a platform's level (YouTube, Spotify, Apple, podcast...) |
+| `today` | What got done: commits per repo since midnight or over N days, and the Pi's births |
 
 ## ears
 
@@ -122,6 +127,61 @@ wrapup ../other
 ```
 
 Ends with a list of ok and !! lines: uncommitted, untracked, unpushed, a guard check of what would be pushed, dev servers and processes still running from the workspace (with their pids, so only the ones this session started get stopped), Claude worktrees, free disk and the kit's own files.
+
+## offload
+
+```bash
+offload --drives                                  # mounted drives and free space
+offload ~/.ollama/models /Volumes/SSD/ollama      # copy, verify every file, write a manifest
+offload ~/Movies /Volumes/SSD --quick             # sizes for all, SHA-256 for 200 files
+offload --verify ~/Movies /Volumes/SSD/Movies     # check an existing copy again
+```
+
+Refuses to copy onto the same drive (that frees nothing) or onto a drive without room. rsync resumes an interrupted copy. After a clean verify it prints the `rm -rf` that would free the space; it never runs it. A copy with a missing file or one changed byte is caught (tested).
+
+## proof
+
+```bash
+proof draft.md
+proof draft.md --links         # also check every link answers
+proof draft.md --fix-dashes    # write draft.fixed.md with em dashes made commas (read it after)
+```
+
+Must fix (exit 1): em dashes, footnotes used but not defined, numbered citations without a References section, no references at all. Worth a look: en dashes and `--` used as dashes, unused footnotes, no References heading, heavy hedging with no section labelled speculation, no Evidence / Speculation labels, claims ("studies show", percentages) without a citation in the paragraph, sentences over 35 words, filler, academic words (moreover, thus, utilise...), mixed UK and US spelling. Code blocks and front matter are skipped.
+
+## osc
+
+```bash
+osc listen 7000                         # every message, timestamped
+osc listen 7000 --rates                 # a live table: address, rate, last values
+osc listen 9000 --filter /eeg --seconds 10
+osc send 127.0.0.1:7000 /td/fader 0.75  # ints, floats, strings by how they look
+osc send :7000 /x f:1 s:42 T            # or forced: i: f: s:, and T F N
+osc ping                                # round-trip self test
+```
+
+Messages and bundles, types i f s b h d T F N, in plain Python. A port TouchDesigner already listens on can't be shared: listen on another port and point the sender there.
+
+## loud
+
+```bash
+loud mix.wav                    # LUFS, true peak, loudness range, and the gap to -14 and -16
+loud mix.wav --for youtube      # mix.youtube.wav at -14 LUFS, peaks under -1 dBTP
+loud mix.wav --lufs -18 --tp -1.5
+loud --targets
+```
+
+Two-pass ffmpeg loudnorm, one gain for the whole file when that's possible. When a plain gain would clip, ffmpeg squeezes the dynamics to get there, and loud says so (exit 2), as it does when lossy encoding pushes the peak over the ceiling. Video keeps its picture. The original is never changed.
+
+## today
+
+```bash
+today                 # since midnight
+today --days 7        # with a day-by-day strip
+today --md            # markdown for a journal or a progress post
+```
+
+Commits across every workspace repo (all branches), files touched, and the Pi nursery's births. Automatic commits repeated four times or more are collapsed into one line.
 
 ## Setup
 
