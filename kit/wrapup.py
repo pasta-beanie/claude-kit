@@ -2,7 +2,8 @@
 
   wrapup             for the repo you're in: uncommitted and unpushed work, a guard check of
                      what would be pushed, servers and processes still running from the
-                     workspace, Claude worktrees, disk, and the kit's own Ears/Eyes files
+                     workspace, Claude worktrees, disk, the kit's own Ears/Eyes files,
+                     and a reminder to /save the session's lessons
   wrapup PATH        for another repo
 
 Reads only. Each line is a thing done (ok) or a thing to deal with (!!).
@@ -10,6 +11,7 @@ Reads only. Each line is a thing done (ok) or a thing to deal with (!!).
 from __future__ import annotations
 
 import argparse
+import shutil
 import sys
 from pathlib import Path
 
@@ -18,6 +20,14 @@ from .common import WORKSPACE, human, run
 from .space import du, free_gb
 
 KIT = Path(__file__).resolve().parents[1]
+
+
+def brain_inbox() -> str:
+    """How many captures wait unfiled, asked of the `brain` command. '' if it isn't installed or fails."""
+    if not shutil.which("brain"):
+        return ""
+    out = run(["brain", "status", "--count"], timeout=5).strip()
+    return out if out.isdigit() else ""
 
 
 def main(argv=None) -> int:
@@ -81,6 +91,11 @@ def main(argv=None) -> int:
     if var.exists():
         size = du(var)
         line(size < 2e9, f"the kit's Ears/Eyes/ding files take {human(size)}" + (" (ears prune)" if size >= 2e9 else ""))
+    L.append("\nBefore you end")
+    L.append("  ->  save this session's durable lessons, decisions and facts: /save, or brain capture -t lesson \"...\"")
+    waiting = brain_inbox()
+    if waiting and waiting != "0":
+        L.append(f"      {waiting} capture(s) already wait in the brain inbox for the gardener")
     L.insert(0, (f"{todo} thing(s) to deal with.\n" if todo else "All tidy.\n"))
     print("\n".join(L))
     return 0
