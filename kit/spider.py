@@ -6,10 +6,15 @@
   spider URL --quick         no window, no creature: headless Chrome, same data, a second or two
   spider URL --json          print the full JSON instead of the summary
   spider URL --close         quit the spider's Chrome when done (--quick always does)
+  spider URL --no-brain      don't send the page to the brain
 
 Each page is saved as JSON in the kit's var/spider/: title, headings, every link (with its kind:
 link, doi, pmid, pmc, arxiv, isbn, issn, bibcode, hdl, oclc, s2cid, email), the identifiers on their own,
 images and the page text. The summary on screen ends with the file paths.
+
+Each page is also written as markdown beside the JSON, and a digest of it (opening paragraphs,
+outline, identifiers, the path to the full markdown) goes to the brain's inbox as a `source`
+capture, by `spider`, for the gardener to file. A page already sent once is not sent again.
 
 The window is a separate Chrome with its own profile (var/spider/profile), driven over the
 DevTools port on localhost. Ben's own Chrome, tabs and logins are never touched. A link is
@@ -189,6 +194,53 @@ def slug(url: str) -> str:
     return re.sub(r"[^a-zA-Z0-9]+", "-", u.netloc + u.path).strip("-")[:80] or "page"
 
 
+def to_markdown(page: dict) -> str:
+    """The whole page as markdown: source, identifiers, outline, text, outside links."""
+    out = [f"# {page['title'] or page['url']}", "", f"Source: <{page['url']}>", f"Scraped: {page.get('fetched_at', '')[:10]}", ""]
+    if page["ids"]:
+        out.append("## Identifiers")
+        out += [f"- {k}: {', '.join(v)}" for k, v in sorted(page["ids"].items())] + [""]
+    if page["headings"]:
+        out.append("## Outline")
+        out += [f"{'  ' * (h['level'] - 1)}- {h['text']}" for h in page["headings"]] + [""]
+    out += ["## Text", "", page["text"].strip(), ""]
+    outside = [l for l in page["links"] if l["kind"] == "link" and not l.get("internal") and l["text"]]
+    if outside:
+        out.append("## Outside links")
+        out += [f"- [{l['text'].replace('[', '(').replace(']', ')')}](<{l['href']}>)" for l in outside] + [""]
+    return "\n".join(out)
+
+
+def digest(page: dict, md: Path) -> str:
+    """What the brain gets: enough to find and judge the page, and where the rest is."""
+    lead = page.get("lead") or [page["text"].strip()[:1200]]
+    out = [f"{page['title'] or page['url']}", "", f"Source: {page['url']}",
+           f"Scraped by spider on {page.get('fetched_at', '')[:10]}. This is the page's own text, not a judgement of it.", ""]
+    out += [p + "\n" for p in lead]
+    sections = [h["text"] for h in page["headings"] if h["level"] == 2]
+    if sections:
+        out += ["Sections: " + "; ".join(sections), ""]
+    for k, v in sorted(page["ids"].items()):
+        more = f" (and {len(v) - 30} more)" if len(v) > 30 else ""
+        out.append(f"{k}: {', '.join(v[:30])}{more}")
+    out += ["", f"Full page as markdown: {md}"]
+    return "\n".join(out)
+
+
+def to_brain(page: dict, md: Path) -> str:
+    """Send the digest to the brain's inbox. A line saying what happened; never raises."""
+    if not shutil.which("brain"):
+        return "brain: not installed, nothing sent"
+    try:
+        r = subprocess.run(["brain", "capture", "-t", "source", "--by", "spider"], input=digest(page, md),
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return f"brain: not sent ({e})"
+    if r.returncode:
+        return f"brain: not sent ({r.stderr.strip()[:200]})"
+    return f"brain: {r.stdout.split()[0] if r.stdout.split() else 'captured'}"
+
+
 def summary(page: dict, path: Path) -> str:
     s = page["spider"]
     lines = [f"{page['title'] or page['url']}", f"  {page['url']}",
@@ -210,6 +262,7 @@ def main(argv=None) -> int:
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--close", action="store_true")
+    ap.add_argument("--no-brain", action="store_true")
     a = ap.parse_args(argv)
 
     if not Path(CHROME).exists():
@@ -242,11 +295,19 @@ def main(argv=None) -> int:
                 continue
             seen.add(urldefrag(page["url"])[0])
             page["fetched_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
-            path = out / f"{slug(page['url'])}-{time.strftime('%Y%m%d-%H%M%S')}.json"
+            name = slug(page["url"])
+            sent_before = any(out.glob(f"{name}-*.md"))
+            path = out / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}.json"
             path.write_text(json.dumps(page, indent=1, ensure_ascii=False))
+            md = path.with_suffix(".md")
+            md.write_text(to_markdown(page))
+            note = ("" if a.no_brain else "brain: sent on an earlier run, not sent again" if sent_before
+                    else to_brain(page, md))
             pages.append(page)
             if not a.json:
-                print(summary(page, path), flush=True)
+                print(summary(page, path) + f"\n         {md}" + (f"\n  {note}" if note else ""), flush=True)
+            elif note:
+                print(f"spider: {note}", file=sys.stderr)
             pick_follow(page, seen, queue)
             if a.quick and queue:
                 time.sleep(1)  # headless is fast; don't hammer the site

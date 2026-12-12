@@ -76,13 +76,15 @@
     }
   }
   const text = (main.innerText || '').slice(0, opts.maxText || 200000);
+  // The opening: the first few real paragraphs, for the brain's digest.
+  const lead = [...main.querySelectorAll('p')].map((p) => clean(p.innerText)).filter((t) => t.length > 120).slice(0, 3);
 
   function result(touched) {
     const ids = {};
     for (const l of links) if (l.id) (ids[l.kind] ||= new Set()).add(l.id);
     for (const k in ids) ids[k] = [...ids[k]];
     return {
-      url: location.href, title: document.title, headings, links, ids, images, text,
+      url: location.href, title: document.title, lead, headings, links, ids, images, text,
       spider: { targets: targets.length, touched },
     };
   }
