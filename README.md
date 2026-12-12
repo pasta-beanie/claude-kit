@@ -21,7 +21,6 @@ None of them delete, stop, commit or deploy anything. They read and report; what
 | `osc` | Listen to, send and rate-watch OSC (TouchDesigner, sonic-bin, EEG bridges), in plain Python |
 | `loud` | Measure LUFS and true peak; write a copy at a platform's level (YouTube, Spotify, Apple, podcast...) |
 | `today` | What got done: commits per repo since midnight or over N days, and the Pi's births |
-| `spider` | Scrape a page with a spider that walks it in Chrome: links, DOIs, PMIDs and other identifiers, headings, images, text, saved as JSON |
 
 ## ears
 
@@ -206,19 +205,3 @@ Keeps `~/Documents/claude` the same on two machines through GitHub. Run it when 
 `sync.conf` at the workspace root lists each repo with a mode: `auto` (commit everything, pull, push; for private repos), `push` (pull and push existing commits, never auto-commit; for public repos) or `skip`. A repo on disk that isn't listed is reported and left alone.
 
 It prints one line per repo: `✓` synced, `⚠` needs a look, `✗` failed. On a conflict it aborts the rebase so the repo is back as it was, names the files and carries on. It refuses to commit a file whose name or contents look like a secret, a file over 50 MB, or a name Windows can't create.
-
-## spider
-
-```bash
-spider en.wikipedia.org/wiki/Spider     # Chrome opens and the spider crawls the page (45 seconds)
-spider URL --time 20                    # seconds it gets per page
-spider URL --follow 5                   # then up to 5 more pages linked from the main content, same site
-spider URL --quick                      # no window, no creature: headless Chrome, same data in a few seconds
-spider URL --quick --json               # the full JSON on stdout, for piping
-spider URL --close                      # quit the spider's Chrome afterwards
-spider URL --no-brain                   # don't send the page to the brain
-```
-
-A scraper drawn as the thing it is named after. It opens a separate Chrome (own profile in `var/spider/profile`, so your own Chrome, tabs and logins are untouched), darkens the page and sets a spider walking down it. A link is caught when a foot lands on it and gets a box; identifiers (DOI, PMID, PMC, arXiv, ISBN, ISSN, Bibcode, hdl, OCLC, S2CID, email) are pulled off the page on a thread, dragged a little and dropped. A line moves down the page so the bottom is reached as the time runs out; whatever the feet missed behind that line is swept in, so the saved data is always the whole page. When it has finished, the spider follows the mouse.
-
-Each page is saved to `var/spider/out/` as JSON: `title`, `headings`, `links` (text, href, kind, id), `ids` grouped by kind, `images`, `text`. `--quick` runs the same extraction in headless Chrome without the animation, which is the mode Claude uses. Each page is also written as markdown beside the JSON (source, identifiers, outline, full text, outside links), and a digest goes to the brain's inbox as a `source` capture by `spider`: the opening paragraphs, the section names, the identifiers and the path to the full markdown. The gardener files it like any other capture. A page that was sent once is not sent again. Only http and https pages. Stdlib only: it speaks to Chrome's DevTools port on localhost with a small WebSocket client of its own.
