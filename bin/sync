@@ -1,0 +1,199 @@
+#!/bin/bash
+# sync: part of claude-kit. Syncs the workspace (~/Documents/claude) and every
+# git repo inside it with GitHub. Plain bash and git only, so it runs the same
+# on macOS and in Git Bash on Windows. Unlike the other kit commands, this one
+# DOES commit and push; that is its whole job.
+#
+# Which repos, and how, comes from sync.conf at the workspace root:
+#   auto <path>   commit everything, pull, push          (private repos)
+#   push <path>   pull, push existing commits, never auto-commit (public repos)
+#   skip <path>   leave alone (other people's code, local-only repos)
+# A repo found on disk but not listed is reported and left alone.
+#
+# Usage: sync            sync everything
+#        sync --dry-run  show what each repo would do, change nothing
+#        sync --list     show each repo and its mode
+
+ROOT="${SYNC_ROOT:-$HOME/Documents/claude}"
+CONF="$ROOT/sync.conf"
+DRY=0; LIST=0
+for a in "$@"; do
+  case "$a" in
+    --dry-run|-n) DRY=1 ;;
+    --list|-l) LIST=1 ;;
+    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "sync: unknown option $a (try --help)" >&2; exit 2 ;;
+  esac
+done
+
+cd "$ROOT" 2>/dev/null || { echo "sync: no workspace at $ROOT" >&2; exit 1; }
+[ -f "$CONF" ] || { echo "sync: $CONF is missing; it lists the repos to sync" >&2; exit 1; }
+
+export GIT_TERMINAL_PROMPT=0   # fail instead of hanging on a password prompt
+HOST="$(hostname -s 2>/dev/null || hostname)"
+STAMP="$(date '+%Y-%m-%d %H:%M')"
+MAX_MB=50
+
+# File names that must never be committed (matched on the file's own name).
+SECRET_NAMES='^(\.env(\..*)?|.*\.(pem|key|p12|pfx|keystore)|id_(rsa|ed25519|ecdsa).*|credentials.*\.json|client_secret.*|service[-_]account.*\.json|config\.local\..*|.*\.local\.(toml|json|ya?ml|ini)|\.netrc|\.npmrc|\.pypirc)$'
+# Text that looks like a real key or token.
+SECRET_TEXT='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|sk-ant-[A-Za-z0-9_-]{20,}|sk-(proj-)?[A-Za-z0-9]{32,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|hf_[A-Za-z0-9]{30,}|ya29\.[A-Za-z0-9_-]{20,}'
+# Names Windows cannot create.
+WIN_BAD='[<>:"|?*\\]|[ .]$|^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$'
+
+n_ok=0; n_warn=0; n_err=0; n_skip=0
+ok()   { echo "✓ $1  $2"; n_ok=$((n_ok+1)); }
+warn() { echo "⚠ $1  $2"; n_warn=$((n_warn+1)); }
+err()  { echo "✗ $1  $2"; n_err=$((n_err+1)); }
+skip() { echo "– $1  $2"; n_skip=$((n_skip+1)); }
+note() { echo "    $1"; }
+
+# mode_for <path>: the mode sync.conf gives this repo, or nothing.
+mode_for() {
+  awk -v p="$1" '!/^[[:space:]]*(#|$)/ { m=$1; sub(/^[^[:space:]]+[[:space:]]+/, ""); sub(/[[:space:]]+$/, ""); if ($0 == p) { print m; exit } }' "$CONF"
+}
+
+# check_staged: prints a reason and returns 1 if any staged file must not be committed.
+check_staged() {
+  local bad="" f base size
+  while IFS= read -r -d '' f; do
+    base="$(basename "$f")"
+    if [ "$base" != ".env.example" ] && printf '%s' "$base" | grep -qiE "$SECRET_NAMES"; then
+      bad="$bad\n    secret-looking file name: $f"; continue
+    fi
+    if printf '%s' "$base" | grep -qiE "$WIN_BAD"; then
+      bad="$bad\n    name Windows can't use: $f"; continue
+    fi
+    size="$(git cat-file -s ":$f" 2>/dev/null || echo 0)"
+    if [ "$size" -gt $((MAX_MB*1024*1024)) ]; then
+      bad="$bad\n    over ${MAX_MB} MB: $f"; continue
+    fi
+    if [ "$size" -lt 2000000 ] && git show ":$f" 2>/dev/null | grep -qIE -e "$SECRET_TEXT"; then
+      bad="$bad\n    contains something that looks like a key or token: $f"
+    fi
+  done < <(git diff --cached --name-only -z --diff-filter=ACMR)
+  [ -z "$bad" ] && return 0
+  printf '%b\n' "${bad#\\n}"
+  return 1
+}
+
+mid_operation() {
+  local g; g="$(git rev-parse --git-dir)"
+  [ -d "$g/rebase-merge" ] || [ -d "$g/rebase-apply" ] || [ -f "$g/MERGE_HEAD" ] || [ -f "$g/CHERRY_PICK_HEAD" ]
+}
+
+sync_repo() {   # runs inside a subshell, already cd'd into the repo
+  local name="$1" mode="$2" branch upstream dirty out files ahead behind did="" label
+  branch="$(git symbolic-ref --quiet --short HEAD)" || { err "$name" "not on a branch (detached HEAD); left alone"; return; }
+  label="$name"; case "$branch" in main|master) ;; *) label="$name [$branch]" ;; esac
+  if mid_operation; then err "$label" "already in the middle of a rebase or merge; finish or abort it, then run sync again"; return; fi
+  git remote get-url origin >/dev/null 2>&1 || { err "$label" "has no remote called origin"; return; }
+  upstream="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null)" || { err "$label" "branch $branch isn't linked to a branch on GitHub (git push -u origin $branch)"; return; }
+
+  dirty="$(git status --porcelain | wc -l | tr -d ' ')"
+
+  if [ "$DRY" = 1 ]; then
+    git fetch -q 2>/dev/null || { err "$label" "can't reach GitHub"; return; }
+    ahead="$(git rev-list --count '@{u}..HEAD')"; behind="$(git rev-list --count 'HEAD..@{u}')"
+    out="would pull $behind, push $ahead"
+    if [ "$dirty" -gt 0 ]; then
+      if [ "$mode" = auto ]; then out="$out, commit $dirty changed file(s)"; else out="$out; $dirty uncommitted file(s) stay as they are"; fi
+    fi
+    ok "$label" "$out"; return
+  fi
+
+  # 1. Commit local changes first (auto mode only), so a pull can never tangle with loose edits.
+  if [ "$mode" = auto ] && [ "$dirty" -gt 0 ]; then
+    git add -A 2>/dev/null || { err "$label" "git add failed"; return; }
+    if ! git diff --cached --quiet; then
+      if ! out="$(check_staged)"; then
+        git reset -q
+        err "$label" "refused to commit; nothing was committed or pushed:"
+        printf '%s\n' "$out"
+        note "fix: add it to .gitignore (or rename it), then run sync again"
+        return
+      fi
+      git commit -q -m "sync from $HOST $STAMP" || { git reset -q; err "$label" "commit failed"; return; }
+      did="committed $dirty file(s)"
+    fi
+  fi
+
+  # 2. Pull. A clean tree gets a rebase; a dirty one (push mode) only a fast-forward, which
+  #    either works cleanly or changes nothing.
+  local before; before="$(git rev-parse HEAD)"
+  if [ -z "$(git status --porcelain)" ]; then
+    if ! out="$(git pull --rebase --autostash 2>&1)"; then
+      if mid_operation; then
+        files="$(git diff --name-only --diff-filter=U)"
+        git rebase --abort >/dev/null 2>&1
+        warn "$label" "conflict: this machine and GitHub both changed the same file(s). Nothing was lost; the repo is back as it was."
+        printf '%s\n' "$files" | sed 's/^/    conflict in: /'
+        note "your work is committed here but not pushed. Sort it out in this repo (or ask Claude), then run sync again"
+      else
+        err "$label" "pull failed: $(printf '%s' "$out" | tail -1)"
+      fi
+      return
+    fi
+  else
+    if ! out="$(git pull --ff-only 2>&1)"; then
+      warn "$label" "couldn't pull: your uncommitted changes (or unpushed commits) clash with what's on GitHub. Nothing was changed."
+      note "commit your changes in this repo, then run sync again"
+      return
+    fi
+  fi
+  behind="$(git rev-list --count "$before..HEAD" 2>/dev/null || echo 0)"
+  [ "$(git rev-parse HEAD)" != "$before" ] && [ -z "$did" ] && did="pulled"
+  [ "$(git rev-parse HEAD)" != "$before" ] && [ "$did" != pulled ] && did="$did, pulled"
+
+  # 3. Push whatever is committed and not yet on GitHub.
+  ahead="$(git rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0)"
+  if [ "$ahead" -gt 0 ]; then
+    if ! out="$(git push 2>&1)"; then
+      err "$label" "push failed: $(printf '%s' "$out" | grep -v '^hint:' | tail -1)"; return
+    fi
+    did="${did:+$did, }pushed $ahead commit(s)"
+  fi
+
+  if [ "$mode" = push ] && [ -n "$(git status --porcelain)" ]; then
+    left="$(git status --porcelain | wc -l | tr -d ' ')"
+    warn "$label" "${did:-up to date}, but $left uncommitted file(s) are not synced (public repo: commit them yourself)"
+  else
+    ok "$label" "${did:-up to date}"
+  fi
+}
+
+# --- Find every repo: the workspace itself, plus every .git below it. ---
+REPOS="$( { echo "."; find . -mindepth 2 \( -name node_modules -o -name .venv -o -name venv -o -name site-packages \) -prune -o -name .git -print -prune 2>/dev/null | sed 's|^\./||; s|/\.git$||' | sort; } )"
+
+[ "$DRY" = 1 ] && echo "sync --dry-run on $HOST: nothing will be changed"
+RESULTS="$(mktemp 2>/dev/null || echo "${TMPDIR:-/tmp}/sync.$$")"
+: > "$RESULTS"
+
+while IFS= read -r repo; do
+  [ -z "$repo" ] && continue
+  name="$repo"; [ "$repo" = "." ] && name="(workspace)"
+  mode="$(mode_for "$repo")"
+  if [ "$LIST" = 1 ]; then printf '%-6s %s\n' "${mode:-?}" "$name"; continue; fi
+  case "$mode" in
+    auto|push) ( cd "$repo" && sync_repo "$name" "$mode"; echo "$n_ok $n_warn $n_err $n_skip" >> "$RESULTS" ) ;;
+    skip) ;;
+    "") warn "$name" "is a git repo that isn't in sync.conf, so it was left alone (add a line: auto, push or skip)"; echo "0 1 0 0" >> "$RESULTS" ;;
+    *) err "$name" "sync.conf has unknown mode '$mode' (use auto, push or skip)"; echo "0 0 1 0" >> "$RESULTS" ;;
+  esac
+done <<EOF
+$REPOS
+EOF
+
+[ "$LIST" = 1 ] && { rm -f "$RESULTS"; exit 0; }
+
+read -r t_ok t_warn t_err <<EOF
+$(awk '{o+=$1; w+=$2; e+=$3} END {print o+0, w+0, e+0}' "$RESULTS")
+EOF
+rm -f "$RESULTS"
+echo
+if [ "$t_warn" = 0 ] && [ "$t_err" = 0 ]; then
+  echo "All $t_ok repos synced."
+else
+  echo "$t_ok synced, $t_warn need a look (⚠), $t_err failed (✗)."
+fi
+[ "$t_err" = 0 ] && [ "$t_warn" = 0 ]

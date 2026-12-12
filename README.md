@@ -12,6 +12,7 @@ None of them delete, stop, commit or deploy anything. They read and report; what
 | `space` | Free space; a gate for heavy commands; where the space went |
 | `eyes` | See any video or image: contact sheet, brightness / motion / colour over time, pulse, cuts, black and frozen stretches, a rough flash check |
 | `guard` | Before a push: secrets, secret files, big files, media in public repos, junk |
+| `sync` | Commit, pull and push the workspace and every repo in `sync.conf`, on the Mac or in Git Bash on Windows |
 | `pi` | The Raspberry Pi in one look: heat, throttling, services, tunnel, public radio, whether its sonic-bin is behind |
 | `ding` | Run a long command, then a notification and a synthesized chime (rising for done, falling for failed) |
 | `wrapup` | End-of-session checklist: uncommitted and unpushed work, guard, what's still running, disk |
@@ -190,3 +191,17 @@ Commits across every workspace repo (all branches), files touched, and the Pi nu
 ```
 
 Makes the kit's `.venv` (numpy, scipy, matplotlib, pinned to sonic-bin's versions), then links `bin/*` into `~/.local/bin`. Safe to run again. Needs ffmpeg (Homebrew) for `eyes` and for any `ears` file that isn't WAV.
+
+## sync
+
+```bash
+sync             # sync the workspace and every repo inside it
+sync --dry-run   # show what would happen, change nothing
+sync --list      # each repo and its mode
+```
+
+Keeps `~/Documents/claude` the same on two machines through GitHub. Run it when you sit down and before you leave. Plain bash and git, so it runs on macOS and in Git Bash on Windows.
+
+`sync.conf` at the workspace root lists each repo with a mode: `auto` (commit everything, pull, push; for private repos), `push` (pull and push existing commits, never auto-commit; for public repos) or `skip`. A repo on disk that isn't listed is reported and left alone.
+
+It prints one line per repo: `✓` synced, `⚠` needs a look, `✗` failed. On a conflict it aborts the rebase so the repo is back as it was, names the files and carries on. It refuses to commit a file whose name or contents look like a secret, a file over 50 MB, or a name Windows can't create.
