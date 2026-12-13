@@ -21,7 +21,7 @@ None of them delete, stop, commit or deploy anything. They read and report; what
 | `proof` | Check a Substack draft: em dashes, references, evidence vs speculation labels, uncited claims, long sentences, filler, UK/US spelling |
 | `osc` | Listen to, send and rate-watch OSC (TouchDesigner, sonic-bin, EEG bridges), in plain Python |
 | `loud` | Measure LUFS and true peak; write a copy at a platform's level (YouTube, Spotify, Apple, podcast...) |
-| `slim` | What every Claude session loads before you type (skills, plugins, connectors, CLAUDE.md, hook text), what it costs, how often each was used in the last 30 days, and which to cut. `slim off <id>` / `slim on <id>` switch local skills and plugins (after Ben's yes); for app connectors and claude.ai plugins it says where to click |
+| `slim` | What every Claude session loads before you type (skills, plugins, connectors, CLAUDE.md, hook text), what it costs, how often each was used in the last 30 days, and which to cut. `slim off <id>` / `slim on <id>` switch local skills and plugins (after Ben's yes), `slim keep <id>` stops flagging what Ben wants kept; for app connectors and claude.ai plugins it says where to click |
 | `today` | What got done: commits per repo since midnight or over N days, and the Pi's births |
 
 ## Use eyes and ears as a Claude Code plugin

@@ -90,6 +90,13 @@ class Slim(unittest.TestCase):
         self.slim.count_uses(load, time.time() - 86400)
         self.assertEqual(load.items["connector:Trials"]["uses"], 0)
 
+    def test_keep_stops_the_flag(self):
+        load = self.slim.startup_load(self.tmp / "p/proj/s1.jsonl")
+        self.slim.keep("skill:big-one", True)
+        self.assertNotIn("skill:big-one", {f["id"] for f in self.slim.flags(load)})
+        self.slim.keep("skill:big-one", False)
+        self.assertIn("skill:big-one", {f["id"] for f in self.slim.flags(load)})
+
     def test_cannot_switch_app_connectors(self):
         self.assertEqual(self.slim.switch("connector:Trials", on=False), 1)
 

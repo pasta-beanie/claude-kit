@@ -4,6 +4,7 @@
     slim --days N      look back N days for use instead of 30
     slim off <id>      remove a flagged item (reversible); only after Ben said yes
     slim on <id>       put it back
+    slim keep <id>     Ben wants it: stop flagging it (slim unkeep <id> to flag again)
 
 Reads Claude Code transcripts in ~/.claude/projects. Costs are estimates (characters / 4).
 Only local things can be switched off here (your own skills, local plugins). Connectors and
@@ -254,11 +255,27 @@ def _settings() -> dict:
         return {}
 
 
+def kept() -> set[str]:
+    try:
+        return set(json.loads((STATE / "keep.json").read_text()))
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+def keep(item_id: str, yes: bool) -> int:
+    ids = kept() | {item_id} if yes else kept() - {item_id}
+    STATE.mkdir(parents=True, exist_ok=True)
+    (STATE / "keep.json").write_text(json.dumps(sorted(ids), indent=1) + "\n")
+    _log({"id": item_id, "keep": yes})
+    print(f"{item_id} {'kept: no longer flagged' if yes else 'will be flagged again if it qualifies'}.")
+    return 0
+
+
 def flags(load: Load) -> list[dict]:
-    out = []
+    out, skip = [], kept()
     for it in load.items.values():
         how, what = how_to_remove(it)
-        if how == "none" or it["tokens"] < FLAG_TOKENS or it["label"].startswith(BUILT_IN):
+        if it["id"] in skip or how == "none" or it["tokens"] < FLAG_TOKENS or it["label"].startswith(BUILT_IN):
             continue
         if it["kind"] in ("file", "hook"):
             if it["tokens"] >= LONG_TOKENS:
@@ -340,6 +357,11 @@ def main(argv: list[str]) -> int:
     if argv[:1] in (["-h"], ["--help"]):
         print(__doc__.strip())
         return 0
+    if argv[:1] in (["keep"], ["unkeep"]):
+        if len(argv) != 2:
+            print(f"usage: slim {argv[0]} <id>", file=sys.stderr)
+            return 2
+        return keep(argv[1], argv[0] == "keep")
     if argv[:1] in (["off"], ["on"]):
         if len(argv) != 2:
             print(f"usage: slim {argv[0]} <id>", file=sys.stderr)
@@ -349,7 +371,7 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["--days"] and len(argv) == 2 and argv[1].isdigit():
         days = int(argv[1])
     elif argv:
-        print("usage: slim [--days N] | slim off <id> | slim on <id>", file=sys.stderr)
+        print("usage: slim [--days N] | slim off|on|keep|unkeep <id>", file=sys.stderr)
         return 2
     t = latest_transcript()
     if not t:
@@ -365,7 +387,7 @@ def main(argv: list[str]) -> int:
         uses = f"{i['uses']:>4} uses" if i["kind"] not in ("file", "hook", "fixed") else "  always "
         print(f"  {i['tokens']:>6,}  {uses}  {i['label']}")
     fl = flags(load)
-    print(f"\nFlags ({len(fl)}): ask Ben, then `slim off <id>` or do what it says")
+    print(f"\nFlags ({len(fl)}): ask Ben, then `slim off <id>` or do what it says; `slim keep <id>` if he wants it")
     for f in fl:
         print(f"  [{f['id']}]  ~{f['tokens']:,} tokens, {f['why']}\n      -> {f['what']}")
     if not fl:
