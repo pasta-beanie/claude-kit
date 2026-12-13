@@ -21,7 +21,6 @@ None of them delete, stop, commit or deploy anything. They read and report; what
 | `proof` | Check a Substack draft: em dashes, references, evidence vs speculation labels, uncited claims, long sentences, filler, UK/US spelling |
 | `osc` | Listen to, send and rate-watch OSC (TouchDesigner, sonic-bin, EEG bridges), in plain Python |
 | `loud` | Measure LUFS and true peak; write a copy at a platform's level (YouTube, Spotify, Apple, podcast...) |
-| `reddit` | Read Reddit through its official API: a sub's posts, a post with comments, search, a sub's rules. Needs a free Reddit app key in `~/.config/claude-kit/reddit.json` |
 | `today` | What got done: commits per repo since midnight or over N days, and the Pi's births |
 
 ## Use eyes and ears as a Claude Code plugin
