@@ -26,7 +26,24 @@ class BrainReminderTests(unittest.TestCase):
             wrapup.main(["/nonexistent"])
             call.assert_not_called()
             wrapup.main(["/nonexistent", "--sync"])
-            call.assert_called_once_with([str(wrapup.KIT / "bin" / "sync")])
+            call.assert_called_once_with(wrapup.sync_command())
+
+    def test_sync_script_runs_directly_off_windows(self):
+        with mock.patch("kit.wrapup.os.name", "posix"):
+            self.assertEqual(wrapup.sync_command(), [str(wrapup.KIT / "bin" / "sync")])
+
+    def test_sync_goes_through_sh_on_windows(self):
+        with mock.patch("kit.wrapup.os.name", "nt"), mock.patch("kit.wrapup.shutil.which", return_value=__file__):
+            self.assertEqual(wrapup.sync_command(), [__file__, str(wrapup.KIT / "bin" / "sync")])
+
+    def test_no_sh_on_windows_is_reported_not_crashed(self):
+        with mock.patch("kit.wrapup.os.name", "nt"), mock.patch("kit.wrapup.shutil.which", return_value=None), \
+                mock.patch("kit.wrapup.Path.exists", return_value=False), mock.patch("kit.wrapup.brain_inbox", return_value=""), \
+                mock.patch("kit.wrapup.subprocess.call") as call, redirect_stdout(io.StringIO()) as out:
+            self.assertIsNone(wrapup.sync_command())
+            self.assertEqual(wrapup.main(["/nonexistent", "--sync"]), 1)
+            call.assert_not_called()
+            self.assertIn("can't run sync", out.getvalue())
 
     def wrapup_output(self, count):
         out = io.StringIO()

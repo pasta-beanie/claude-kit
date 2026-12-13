@@ -12,6 +12,7 @@ Reads only, unless --sync is given. Each line is a thing done (ok) or a thing to
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -22,6 +23,18 @@ from .common import WORKSPACE, human, run
 from .space import du, free_gb
 
 KIT = Path(__file__).resolve().parents[1]
+
+
+def sync_command() -> list[str] | None:
+    """The command that runs the kit's `sync` script. It is a shell script, so Windows can't start it
+    directly (WinError 193, seen 13 Dec 2026): there it goes through Git's sh. None if no sh is found."""
+    script = str(KIT / "bin" / "sync")
+    if os.name != "nt":
+        return [script]
+    for sh in (shutil.which("sh"), r"C:\Program Files\Git\bin\sh.exe", r"C:\Program Files\Git\usr\bin\sh.exe"):
+        if sh and Path(sh).exists():
+            return [sh, script]
+    return None
 
 
 def brain_inbox() -> str:
@@ -105,7 +118,11 @@ def main(argv=None) -> int:
     print("\n".join(L), flush=True)
     if a.sync:
         print("\nSync", flush=True)
-        subprocess.call([str(KIT / "bin" / "sync")])
+        cmd = sync_command()
+        if cmd is None:
+            print("  !!  can't run sync: no sh found (install Git for Windows, or run `sync` from Git Bash)", flush=True)
+            return 1
+        subprocess.call(cmd)
     return 0
 
 
