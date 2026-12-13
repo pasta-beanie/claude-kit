@@ -5,13 +5,15 @@
                      workspace, Claude worktrees, disk, the kit's own Ears/Eyes files,
                      and a reminder to /save the session's lessons
   wrapup PATH        for another repo
+  wrapup --sync      the same, then run `sync` (commits and pushes the whole workspace)
 
-Reads only. Each line is a thing done (ok) or a thing to deal with (!!).
+Reads only, unless --sync is given. Each line is a thing done (ok) or a thing to deal with (!!).
 """
 from __future__ import annotations
 
 import argparse
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -33,6 +35,9 @@ def brain_inbox() -> str:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="wrapup", description=__doc__.split("\n")[0])
     ap.add_argument("path", nargs="?", default=".")
+    # Opt-in, not the default: every subagent runs plain `wrapup`, read-only reviewers included,
+    # and sync pushes public repos (a push to bnsh.io publishes the site).
+    ap.add_argument("--sync", action="store_true", help="then run `sync`; for the main session's end, never a subagent")
     a = ap.parse_args(argv)
     L, todo = [], 0
 
@@ -97,7 +102,10 @@ def main(argv=None) -> int:
     if waiting and waiting != "0":
         L.append(f"      {waiting} capture(s) already wait in the brain inbox for the gardener")
     L.insert(0, (f"{todo} thing(s) to deal with.\n" if todo else "All tidy.\n"))
-    print("\n".join(L))
+    print("\n".join(L), flush=True)
+    if a.sync:
+        print("\nSync", flush=True)
+        subprocess.call([str(KIT / "bin" / "sync")])
     return 0
 
 

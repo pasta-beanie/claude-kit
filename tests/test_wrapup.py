@@ -20,6 +20,14 @@ class BrainReminderTests(unittest.TestCase):
         with mock.patch("kit.wrapup.shutil.which", return_value="/x/brain"), mock.patch("kit.wrapup.run", return_value="3\n"):
             self.assertEqual(wrapup.brain_inbox(), "3")
 
+    def test_sync_runs_only_when_asked(self):
+        with mock.patch("kit.wrapup.brain_inbox", return_value=""), mock.patch("kit.wrapup.subprocess.call") as call, \
+                redirect_stdout(io.StringIO()):
+            wrapup.main(["/nonexistent"])
+            call.assert_not_called()
+            wrapup.main(["/nonexistent", "--sync"])
+            call.assert_called_once_with([str(wrapup.KIT / "bin" / "sync")])
+
     def wrapup_output(self, count):
         out = io.StringIO()
         with mock.patch("kit.wrapup.brain_inbox", return_value=count), redirect_stdout(out):

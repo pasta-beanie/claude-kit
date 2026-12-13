@@ -136,6 +136,7 @@ The exit code passes through. Notifications say how long the job took when it ra
 ```bash
 wrapup             # for the repo you're in
 wrapup ../other
+wrapup --sync      # the checklist, then `sync` (commits and pushes the workspace)
 ```
 
 Ends with a list of ok and !! lines: uncommitted, untracked, unpushed, a guard check of what would be pushed, dev servers and processes still running from the workspace (with their pids, so only the ones this session started get stopped), Claude worktrees, free disk and the kit's own files. The last item reminds the session to save its lessons with `/save` and, if `brain` is installed, says how many captures are waiting in its inbox.
