@@ -1,14 +1,15 @@
 # claude-kit
 
-Commands for Claude's own use on Ben's Mac: `ears`, `eyes`, `checkup`, `repos`, `space`, `guard`, `pi`, `ding`, `wrapup`, `offload`, `proof`, `osc`, `loud`, `today`, `sync`. README.md says what each does.
+Commands for Claude's own use on Ben's Mac: `ears`, `eyes`, `checkup`, `repos`, `space`, `guard`, `pi`, `ding`, `wrapup`, `offload`, `proof`, `osc`, `loud`, `today`, `reddit`, `sync`. README.md says what each does.
 
 - Every command reads and reports. Keep it that way: no command deletes, stops, commits, fetches or deploys. The one exception is `sync` (Ben, 12 Dec 2026), whose job is to commit, pull and push every repo listed in the workspace's `sync.conf`. `ding` only runs the command it is handed; `offload` copies but never deletes; `loud` and `proof --fix-dashes` write new files beside the original.
+- `reddit` only reads (official OAuth API, app-only token). Credentials stay in `~/.config/claude-kit/reddit.json`, never in this repo.
 - `pi` never starts, stops, restarts or pulls on the Pi.
 - A new command: a module in `kit/` with `main(argv)` and a `__main__` guard, a launcher in `bin/` (copy one), then `./install.sh`.
 - `kit/` is Python stdlib only, except `eyes`; `ears/` and `eyes` use numpy, scipy and matplotlib from the kit's `.venv`.
 - `ears/` is a copy of sonic-bin's Ears. When sonic-bin's Ears gains a measurement worth having everywhere, copy the module over and rerun the tests. Don't import from sonic-bin.
 - Launchers in `bin/` run Python with `-P`, so a project's own `ears/` folder can't shadow the kit's.
-- Tests: `PYTHONPATH=. .venv/bin/python -m unittest tests.test_ears tests.test_wrapup`.
+- Tests: `PYTHONPATH=. .venv/bin/python -m unittest tests.test_ears tests.test_wrapup tests.test_reddit`.
 - `var/` holds Ears and Eyes sessions and the ding chimes, and is git-ignored.
 - The repo is public (since 10 Dec 2026): no secrets, no personal media, nothing about other people. Run `guard --all` before every push.
 - `bin/sync` is plain bash and git, no Python, so it also runs in Git Bash on the Windows PC. Keep it that way, and keep it working on macOS's bash 3.2. The repo list lives in `sync.conf` at the workspace root (private), never in this public repo.
