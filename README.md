@@ -1,6 +1,6 @@
 # claude-kit
 
-A light set of commands that help Claude work on this Mac without wearing it out: hear and see media, check the machine and the Pi, keep track of every repo, stop secrets before a push, say when a long job ends, move big folders to another drive safely, proofread posts, talk OSC, set platform loudness, and sum up the day. All fifteen are on the PATH (linked into `~/.local/bin`), so they work from any folder.
+A light set of commands that help Claude work on this Mac without wearing it out: hear and see media, check the machine and the Pi, keep track of every repo, stop secrets before a push, say when a long job ends, move big folders to another drive safely, proofread posts, talk OSC, set platform loudness, and sum up the day. All sixteen are on the PATH (linked into `~/.local/bin`), so they work from any folder.
 
 None of them delete, stop, commit or deploy anything. They read and report; what to do about it stays Ben's call. (Exceptions: `ding` runs the command you hand it; `offload` copies, `loud` and `proof --fix-dashes` write new files next to the original, and `osc send` sends what you tell it.)
 
@@ -21,6 +21,7 @@ None of them delete, stop, commit or deploy anything. They read and report; what
 | `proof` | Check a Substack draft: em dashes, references, evidence vs speculation labels, uncited claims, long sentences, filler, UK/US spelling |
 | `osc` | Listen to, send and rate-watch OSC (TouchDesigner, sonic-bin, EEG bridges), in plain Python |
 | `loud` | Measure LUFS and true peak; write a copy at a platform's level (YouTube, Spotify, Apple, podcast...) |
+| `slim` | What every Claude session loads before you type (skills, plugins, connectors, CLAUDE.md, hook text), what it costs, how often each was used in the last 30 days, and which to cut. `slim off <id>` / `slim on <id>` switch local skills and plugins (after Ben's yes); for app connectors and claude.ai plugins it says where to click |
 | `today` | What got done: commits per repo since midnight or over N days, and the Pi's births |
 
 ## Use eyes and ears as a Claude Code plugin
