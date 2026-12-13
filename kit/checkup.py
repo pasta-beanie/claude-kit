@@ -1,4 +1,4 @@
-"""checkup: the state of this Mac in one screen, before starting or after finishing heavy work.
+"""checkup: the state of this machine (Mac or Windows PC) in one screen, before starting or after finishing heavy work.
 
   checkup            disk, memory, load, battery and heat, busy processes, servers listening,
                      processes running from the workspace, Claude worktrees
@@ -19,6 +19,70 @@ from pathlib import Path
 
 from .common import WORKSPACE, human, run, short
 
+WINDOWS = os.name == "nt"
+
+# One PowerShell call gathers everything Windows needs (each extra call costs about a second).
+_WIN_PS = r"""
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$now = Get-Date
+$p = Get-CimInstance Win32_Process | ForEach-Object { @{ pid = $_.ProcessId; name = $_.Name; args = $_.CommandLine;
+     rss = $_.WorkingSetSize; up = $(if ($_.CreationDate) { [int]($now - $_.CreationDate).TotalSeconds } else { 0 }) } }
+$c = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | ForEach-Object { @{ pid = $_.IDProcess; cpu = $_.PercentProcessorTime } }
+$l = Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | ForEach-Object { @{ port = $_.LocalPort; pid = $_.OwningProcess } }
+$cpu = (Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average
+$pf = (Get-CimInstance Win32_PageFileUsage | Measure-Object CurrentUsage -Sum).Sum
+$b = Get-CimInstance Win32_Battery | ForEach-Object { @{ pct = $_.EstimatedChargeRemaining; status = $_.BatteryStatus } }
+@{ procs = @($p); cpu = @($c); listen = @($l); cpu_pct = $cpu; pagefile_mb = $pf; battery = @($b) } | ConvertTo-Json -Depth 3 -Compress
+"""
+_win_cache = None
+
+
+def _win() -> dict:
+    global _win_cache
+    if _win_cache is None:
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _WIN_PS],
+                           capture_output=True, timeout=60)
+        try:
+            _win_cache = json.loads(r.stdout.decode("utf-8", "replace") or "{}")
+        except ValueError:
+            _win_cache = {}
+    return _win_cache
+
+
+def _etime(seconds: int) -> str:
+    d, rest = divmod(int(seconds), 86400)
+    h, rest = divmod(rest, 3600)
+    m, sec = divmod(rest, 60)
+    return (f"{d}-" if d else "") + f"{h:02d}:{m:02d}:{sec:02d}"
+
+
+def _win_memory() -> dict:
+    import ctypes
+
+    class MEMORYSTATUSEX(ctypes.Structure):
+        _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong)] + [
+            (n, ctypes.c_ulonglong) for n in ("ullTotalPhys", "ullAvailPhys", "ullTotalPageFile", "ullAvailPageFile",
+                                              "ullTotalVirtual", "ullAvailVirtual", "ullAvailExtendedVirtual")]
+    m = MEMORYSTATUSEX()
+    m.dwLength = ctypes.sizeof(m)
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+    return {"free_pct": round(100 * m.ullAvailPhys / m.ullTotalPhys), "total_gb": m.ullTotalPhys / 2**30,
+            "swap_used_gb": (_win().get("pagefile_mb") or 0) / 1024}
+
+
+def gpu() -> dict | None:
+    """NVIDIA card, if there is one: how busy, memory, temperature."""
+    if not shutil.which("nvidia-smi"):
+        return None
+    out = run(["nvidia-smi", "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
+               "--format=csv,noheader,nounits"]).strip().splitlines()
+    try:
+        name, util, used, total, temp = [x.strip() for x in out[0].split(",")]
+        return {"name": name, "util_pct": int(util), "mem_used_gb": int(used) / 1024, "mem_total_gb": int(total) / 1024,
+                "temp_c": int(temp)}
+    except (IndexError, ValueError):
+        return None
+
 
 def disk() -> dict:
     u = shutil.disk_usage(Path.home())
@@ -26,6 +90,8 @@ def disk() -> dict:
 
 
 def memory() -> dict:
+    if WINDOWS:
+        return _win_memory()
     out = {}
     m = re.search(r"free percentage:\s*(\d+)%", run(["memory_pressure", "-Q"]))
     if m:
@@ -38,12 +104,24 @@ def memory() -> dict:
 
 
 def load() -> dict:
+    if WINDOWS:  # no load average on Windows: one reading of how busy the CPU is right now
+        return {"cpu_pct": float(_win().get("cpu_pct") or 0), "cpus": os.cpu_count()}
     one, five, fifteen = os.getloadavg()
     return {"load_1m": one, "load_5m": five, "cpus": os.cpu_count()}
 
 
 def power() -> dict:
     out = {}
+    if WINDOWS:
+        bats = [b for b in _win().get("battery") or [] if b]
+        if bats:
+            out["battery_pct"] = int(bats[0].get("pct") or 0)
+            on_ac = bats[0].get("status") != 1  # 1 = discharging
+            out["battery_state"] = "charging or full" if on_ac else "discharging"
+        out["on_ac"] = not bats or on_ac
+        out["cpu_speed_limit"] = 100
+        out["thermal_warning"] = False
+        return out
     b = run(["pmset", "-g", "batt"])
     m = re.search(r"(\d+)%;\s*([^;]+);", b)
     if m:
@@ -59,6 +137,15 @@ def power() -> dict:
 
 def processes() -> list[dict]:
     rows = []
+    if WINDOWS:
+        cpu = {c["pid"]: c["cpu"] for c in _win().get("cpu") or [] if c}
+        for p in _win().get("procs") or []:
+            if not p or not p.get("pid"):
+                continue  # pid 0 is the idle process
+            rows.append({"pid": int(p["pid"]), "cpu": float(cpu.get(p["pid"]) or 0), "mem_mb": (p.get("rss") or 0) / 2**20,
+                         "running": _etime(p.get("up") or 0), "args": p.get("args") or p.get("name") or "",
+                         "name": p.get("name") or "?"})
+        return rows
     names = {}
     for line in run(["ps", "-Ao", "pid=,comm="]).splitlines():
         pid, _, comm = line.strip().partition(" ")
@@ -83,6 +170,15 @@ def cwd_of(pid: int) -> str | None:
 
 def listening(procs: dict[int, dict]) -> list[dict]:
     seen, rows = set(), []
+    if WINDOWS:  # a process's working folder can't be read on Windows without debug rights, so cwd stays unknown
+        for c in _win().get("listen") or []:
+            if not c or (c["pid"], c["port"]) in seen:
+                continue
+            seen.add((c["pid"], c["port"]))
+            pr = procs.get(c["pid"], {})
+            rows.append({"port": int(c["port"]), "pid": c["pid"], "command": pr.get("name", "?"), "cwd": None,
+                         "running": pr.get("running")})
+        return sorted(rows, key=lambda r: r["port"])
     for line in run(["lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpcn"]).splitlines():
         if line.startswith("p"):
             pid = int(line[1:])
@@ -105,7 +201,14 @@ def workspace_procs(procs: list[dict]) -> list[dict]:
     for p in procs:
         if p["pid"] == me or "checkup" in p["args"]:
             continue
-        if ws in p["args"] and not p["args"].startswith(("/bin/zsh", "zsh", "/bin/bash", "bash", "-zsh")):
+        args = p["args"]
+        if WINDOWS:  # paths turn up with either slash and any case
+            hit = ws.replace("\\", "/").lower() in args.replace("\\", "/").lower()
+            shell = p["name"].lower() in ("bash.exe", "sh.exe", "powershell.exe", "pwsh.exe", "cmd.exe", "conhost.exe")
+        else:
+            hit = ws in args
+            shell = args.startswith(("/bin/zsh", "zsh", "/bin/bash", "bash", "-zsh"))
+        if hit and not shell:
             out.append(p)
     return out
 
@@ -124,7 +227,7 @@ def gather() -> dict:
     procs = processes()
     by_pid = {p["pid"]: p for p in procs}
     return {
-        "disk": disk(), "memory": memory(), "load": load(), "power": power(),
+        "disk": disk(), "memory": memory(), "load": load(), "power": power(), "gpu": gpu(),
         "top_cpu": sorted(procs, key=lambda p: -p["cpu"])[:5],
         "top_mem": sorted(procs, key=lambda p: -p["mem_mb"])[:5],
         "listening": listening(by_pid),
@@ -144,9 +247,19 @@ def report(S: dict) -> str:
         L.append(f"Memory   {m['free_pct']}% free of {m['total_gb']:.0f} GB, swap used {m.get('swap_used_gb', 0):.1f} GB")
         if m["free_pct"] < 15 or m.get("swap_used_gb", 0) > 4:
             warn.append("memory is tight: close something heavy before a big render or build")
-    L.append(f"Load     {l['load_1m']:.1f} now, {l['load_5m']:.1f} over 5 min, on {l['cpus']} cores")
-    if l["load_5m"] > l["cpus"]:
-        warn.append("the CPU has been saturated for 5 minutes")
+    if "cpu_pct" in l:
+        L.append(f"CPU      {l['cpu_pct']:.0f}% busy right now, on {l['cpus']} threads")
+        if l["cpu_pct"] > 95:
+            warn.append("the CPU is saturated right now")
+    else:
+        L.append(f"Load     {l['load_1m']:.1f} now, {l['load_5m']:.1f} over 5 min, on {l['cpus']} cores")
+        if l["load_5m"] > l["cpus"]:
+            warn.append("the CPU has been saturated for 5 minutes")
+    g = S.get("gpu")
+    if g:
+        L.append(f"GPU      {g['name']}: {g['util_pct']}% busy, {g['mem_used_gb']:.1f} of {g['mem_total_gb']:.0f} GB, {g['temp_c']} C")
+        if g["mem_used_gb"] > 0.9 * g["mem_total_gb"]:
+            warn.append("GPU memory is nearly full")
     batt = f"{p['battery_pct']}% ({p['battery_state']})" if "battery_pct" in p else "no battery"
     L.append(f"Power    {batt}, {'on charger' if p['on_ac'] else 'on battery'}, CPU speed limit {p['cpu_speed_limit']}%")
     if p["cpu_speed_limit"] < 100:
