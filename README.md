@@ -22,6 +22,17 @@ None of them delete, stop, commit or deploy anything. They read and report; what
 | `loud` | Measure LUFS and true peak; write a copy at a platform's level (YouTube, Spotify, Apple, podcast...) |
 | `today` | What got done: commits per repo since midnight or over N days, and the Pi's births |
 
+## Use eyes and ears as a Claude Code plugin
+
+`eyes` and `ears` are also packaged as two skills, so any Claude Code user can give their agent a way to look at a render and listen to a mix:
+
+```
+/plugin marketplace add pasta-beanie/claude-kit
+/plugin install eyes-and-ears@claude-kit
+```
+
+The skills clone this repo to `~/.claude-kit`, make its `.venv` there and run `bin/eyes` and `bin/ears` from it. They do not run `install.sh` and link nothing onto the PATH. The other commands in this kit are personal tools for my own machines and are not part of the plugin.
+
 ## ears
 
 A copy of sonic-bin's Ears (`sound/python-music/sonic_bin/ears`, taken 9 Dec 2026), cut loose from the engine so it works on any file.

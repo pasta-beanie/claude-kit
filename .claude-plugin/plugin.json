@@ -1,0 +1,13 @@
+{
+  "name": "eyes-and-ears",
+  "displayName": "Eyes and Ears",
+  "version": "0.1.0",
+  "description": "Let a coding agent look at a video or image and listen to an audio file before it describes or ships them.",
+  "author": {
+    "name": "Ben Chiasson",
+    "url": "https://bnsh.io"
+  },
+  "homepage": "https://github.com/pasta-beanie/claude-kit",
+  "repository": "https://github.com/pasta-beanie/claude-kit",
+  "keywords": ["video", "audio", "ffmpeg", "render", "review", "generative"]
+}

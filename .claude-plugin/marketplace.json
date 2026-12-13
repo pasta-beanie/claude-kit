@@ -1,0 +1,14 @@
+{
+  "name": "claude-kit",
+  "description": "Eyes and ears for coding agents: look at a render or listen to a mix before describing it.",
+  "owner": {
+    "name": "Ben Chiasson"
+  },
+  "plugins": [
+    {
+      "name": "eyes-and-ears",
+      "source": "./",
+      "description": "Two skills that let an agent see a video or image (contact sheet, motion, cuts, black and frozen stretches, a rough flash check) and hear an audio file (loudness, spectrum, rhythm, stereo, silence, pictures of the sound)."
+    }
+  ]
+}
