@@ -216,3 +216,7 @@ Keeps `~/Documents/claude` the same on two machines through GitHub. Run it when 
 `sync.conf` at the workspace root lists each repo with a mode: `auto` (commit everything, pull, push; for private repos), `push` (pull and push existing commits, never auto-commit; for public repos) or `skip`. A repo on disk that isn't listed is reported and left alone.
 
 It prints one line per repo: `✓` synced, `⚠` needs a look, `✗` failed. On a conflict it aborts the rebase so the repo is back as it was, names the files and carries on. It refuses to commit a file whose name or contents look like a secret, a file over 50 MB, or a name Windows can't create.
+
+## Licence
+
+MIT. See `LICENSE`.

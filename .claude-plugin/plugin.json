@@ -7,6 +7,7 @@
     "name": "Ben Chiasson",
     "url": "https://bnsh.io"
   },
+  "license": "MIT",
   "homepage": "https://github.com/pasta-beanie/claude-kit",
   "repository": "https://github.com/pasta-beanie/claude-kit",
   "keywords": ["video", "audio", "ffmpeg", "render", "review", "generative"]
