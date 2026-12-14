@@ -26,7 +26,7 @@ HOST = os.environ.get("PI_HOST", "bencpi@raspberrypi.local")
 REPO = os.environ.get("PI_REPO", "~/sonic-bin")
 RADIO = os.environ.get("RADIO_URL", "https://radio.bnsh.io/radio.json")
 MAC_REPO = WORKSPACE / "sound" / "python-music"
-SERVICES = ["sonic-nursery", "sonic-radio", "sonic-clip-page"]
+SERVICES = ["sonic-nursery", "sonic-radio", "sonic-clip-page", "brain-search", "brain-embed.timer", "score-gateway"]
 THROTTLE_BITS = {0: "under-voltage now", 1: "frequency capped now", 2: "throttled now", 3: "soft temperature limit now",
                  16: "under-voltage has happened", 17: "frequency capping has happened", 18: "throttling has happened",
                  19: "soft temperature limit has happened"}
