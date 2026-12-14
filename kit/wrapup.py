@@ -32,7 +32,7 @@ def sync_command() -> list[str] | None:
     if os.name != "nt":
         return [script]
     for sh in (shutil.which("sh"), r"C:\Program Files\Git\bin\sh.exe", r"C:\Program Files\Git\usr\bin\sh.exe"):
-        if sh and Path(sh).exists():
+        if sh and os.path.exists(sh):  # not Path: with os.name faked to nt (tests) it builds a WindowsPath
             return [sh, script]
     return None
 

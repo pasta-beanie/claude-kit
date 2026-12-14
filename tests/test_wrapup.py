@@ -38,9 +38,11 @@ class BrainReminderTests(unittest.TestCase):
 
     def test_no_sh_on_windows_is_reported_not_crashed(self):
         with mock.patch("kit.wrapup.os.name", "nt"), mock.patch("kit.wrapup.shutil.which", return_value=None), \
-                mock.patch("kit.wrapup.Path.exists", return_value=False), mock.patch("kit.wrapup.brain_inbox", return_value=""), \
-                mock.patch("kit.wrapup.subprocess.call") as call, redirect_stdout(io.StringIO()) as out:
+                mock.patch("kit.wrapup.os.path.exists", return_value=False):
             self.assertIsNone(wrapup.sync_command())
+        # main itself runs off the fake: on a Mac a faked nt turns every Path into a WindowsPath
+        with mock.patch("kit.wrapup.sync_command", return_value=None), mock.patch("kit.wrapup.brain_inbox", return_value=""), \
+                mock.patch("kit.wrapup.subprocess.call") as call, redirect_stdout(io.StringIO()) as out:
             self.assertEqual(wrapup.main(["/nonexistent", "--sync"]), 1)
             call.assert_not_called()
             self.assertIn("can't run sync", out.getvalue())
