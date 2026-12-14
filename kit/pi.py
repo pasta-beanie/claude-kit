@@ -39,7 +39,8 @@ echo "@@mem"; free -m | awk '/Mem:/ {print $2, $7}'
 echo "@@disk"; df -Pk / | tail -1
 echo "@@services"
 for s in %(services)s; do
-  echo "$s $(systemctl --user show $s -p ActiveState --value) $(systemctl --user show $s -p NRestarts --value) $(systemctl --user show $s -p ActiveEnterTimestamp --value)"
+  u=--user; [ -e "/etc/systemd/system/$s.service" ] && u=  # a system service (score-gateway runs as scoregw since 14 Dec 2026)
+  echo "$s $(systemctl $u show $s -p ActiveState --value) $(systemctl $u show $s -p NRestarts --value) $(systemctl $u show $s -p ActiveEnterTimestamp --value)"
 done
 echo "@@tunnel"; systemctl is-active cloudflared 2>/dev/null
 echo "@@failed"; systemctl --user --failed --no-legend --plain 2>/dev/null; systemctl --failed --no-legend --plain 2>/dev/null
