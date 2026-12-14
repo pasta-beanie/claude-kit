@@ -1,0 +1,94 @@
+"""sync's own secret check (bin/sync, plain bash): the same shapes guard stops, on a throwaway workspace."""
+import os
+import re
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from kit import guard
+from tests.test_guard import FAKE_SERVICE, FAKE_TELEGRAM, HARMLESS, LEAKS
+
+SYNC = Path(__file__).resolve().parent.parent / "bin" / "sync"
+
+
+def git(cwd, *args):
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True).stdout.strip()
+
+
+class Workspace(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.ws = self.tmp / "ws"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.tmp / "remote.git")], check=True)
+        self.ws.mkdir()
+        git(self.ws, "init", "-q", "-b", "main")
+        git(self.ws, "config", "user.email", "t@t")
+        git(self.ws, "config", "user.name", "t")
+        git(self.ws, "config", "core.hooksPath", str(self.tmp / "no-hooks"))   # sync's own check, not the pre-commit hook
+        (self.ws / "sync.conf").write_text("auto .\n")
+        git(self.ws, "add", "-A")
+        git(self.ws, "commit", "-q", "-m", "start")
+        git(self.ws, "remote", "add", "origin", str(self.tmp / "remote.git"))
+        git(self.ws, "push", "-q", "-u", "origin", "main")
+
+    def sync(self):
+        r = subprocess.run(["bash", str(SYNC)], env=dict(os.environ, SYNC_ROOT=str(self.ws)), capture_output=True, text=True)
+        return r.returncode, r.stdout + r.stderr
+
+    def unpushed(self):
+        return int(git(self.ws, "rev-list", "--count", "@{u}..HEAD"))
+
+    def test_clean_work_is_committed_and_pushed(self):
+        (self.ws / "notes.txt").write_text("\n".join(HARMLESS) + "\n")
+        (self.ws / ".dev.vars.example").write_text("API_SECRET=\n")
+        code, out = self.sync()
+        self.assertEqual((code, self.unpushed(), git(self.ws, "status", "--porcelain")), (0, 0, ""), out)
+
+    def test_refuses_to_commit_each_secret(self):
+        for name, text in ((".dev.vars", "API_SECRET=plainvalue123\n"), ("bot.ts", f'const T = "{FAKE_TELEGRAM}";\n'),
+                           ("run.sh", f"export GATEWAY_TOKEN={FAKE_SERVICE}\n"), ("brain-search-token", FAKE_SERVICE + "\n")):
+            with self.subTest(name):
+                (self.ws / name).write_text(text)
+                before = git(self.ws, "rev-parse", "HEAD")
+                code, out = self.sync()
+                self.assertNotEqual(code, 0, out)
+                self.assertIn("refused to commit", out)
+                self.assertEqual(git(self.ws, "rev-parse", "HEAD"), before)
+                self.assertNotIn(FAKE_TELEGRAM, out)
+                self.assertNotIn(FAKE_SERVICE, out)
+                (self.ws / name).unlink()
+
+    def test_refuses_to_push_a_hand_made_commit_with_a_token(self):
+        (self.ws / "bot.ts").write_text(f'const T = "{FAKE_TELEGRAM}";\n')
+        git(self.ws, "add", "-A")
+        git(self.ws, "commit", "-q", "-m", "by hand")
+        code, out = self.sync()
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("refused to push", out)
+        self.assertEqual(self.unpushed(), 1)
+
+
+class SameRuleAsGuard(unittest.TestCase):
+    """bin/sync repeats guard's two shape rules in awk; they must agree line for line."""
+
+    def setUp(self):
+        body = re.search(r"^shaped_secret\(\) \{\n.*?^\}\n", SYNC.read_text(), re.S | re.M)
+        self.assertIsNotNone(body, "shaped_secret() not found in bin/sync")
+        self.script = body.group(0) + "shaped_secret\n"
+
+    def awk_says(self, line):
+        return subprocess.run(["bash", "-c", self.script], input=line + "\n", text=True).returncode == 0
+
+    def test_agrees_with_guard(self):
+        edge = [f"key={FAKE_SERVICE}", f"key=={FAKE_SERVICE}", f"x/{FAKE_SERVICE}", f"{FAKE_SERVICE}=", f"{FAKE_SERVICE}.txt",
+                f"a {FAKE_SERVICE[:39]} b", f"a {FAKE_SERVICE}{FAKE_SERVICE[:21]} b", f"a {FAKE_SERVICE}{FAKE_SERVICE[:22]} b",
+                "12345:" + FAKE_TELEGRAM[11:], "1234567890123:" + FAKE_TELEGRAM[11:], FAKE_TELEGRAM[:11 + 29],
+                "nothing here", "", "port 127.0.0.1:8765 and 2026-12-14T20:03:00"]
+        for line in LEAKS + HARMLESS + edge:
+            with self.subTest(line[:16]):
+                self.assertEqual(self.awk_says(line), bool(guard.shaped_secrets(line)))
+
+
+if __name__ == "__main__":
+    unittest.main()

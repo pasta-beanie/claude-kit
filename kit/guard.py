@@ -6,7 +6,7 @@
   guard PATH         another repo
 
 Stops (exit 1) on: anything that looks like a key, token or private key; secret files (.env,
-*.pem, id_rsa, credentials.json, settings.local.json); files over 10 MB.
+.dev.vars, *.pem, id_rsa, credentials.json, settings.local.json); files over 10 MB.
 Asks you to look (exit 0) at: media files over 500 KB, above all in a public repo (other people's
 media must never go into git); files over 2 MB; virtualenvs, node_modules, caches and .DS_Store;
 lines that assign a password or secret to a literal.
@@ -29,10 +29,11 @@ BIG_LOOK = 2e6
 MEDIA_LOOK = 500e3
 MEDIA = {".wav", ".aif", ".aiff", ".flac", ".mp3", ".m4a", ".ogg", ".opus", ".mp4", ".mov", ".mkv", ".webm", ".avi",
          ".png", ".jpg", ".jpeg", ".gif", ".webp", ".tif", ".tiff", ".psd", ".exr", ".heic", ".pdf"}
-SECRET_FILES = re.compile(r"(^|/)(\.env(\.[\w.-]+)?|[^/]*\.pem|[^/]*\.p12|id_(rsa|ed25519|ecdsa)|credentials\.json|"
-                          r"settings\.local\.json|\.netrc|\.npmrc|\.pypirc|service[-_]account[^/]*\.json)$")
-SECRET_OK = re.compile(r"\.env\.(example|sample|template)$")
-JUNK = re.compile(r"(^|/)(\.venv|venv|node_modules|__pycache__|\.pytest_cache|\.ipynb_checkpoints)/|(^|/)\.DS_Store$")
+# .dev.vars is Wrangler's local secrets file (plain KEY=value, so the quoted-literal rule below never sees it)
+SECRET_FILES = re.compile(r"(^|/)(\.env(\.[\w.-]+)?|\.dev\.vars(\.[\w.-]+)?|[^/]*\.pem|[^/]*\.p12|id_(rsa|ed25519|ecdsa)|"
+                          r"credentials\.json|settings\.local\.json|\.netrc|\.npmrc|\.pypirc|service[-_]account[^/]*\.json)$")
+SECRET_OK = re.compile(r"\.(env|dev\.vars)\.(example|sample|template)$")
+JUNK = re.compile(r"(^|/)(\.venv|venv|node_modules|__pycache__|\.pytest_cache|\.ipynb_checkpoints|\.wrangler)/|(^|/)\.DS_Store$")
 TOKENS = [
     ("AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     ("GitHub token", re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})\b")),
@@ -44,6 +45,14 @@ TOKENS = [
     ("private key", re.compile(r"-----BEGIN (RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY")),
     ("Cloudflare tunnel token", re.compile(r"\beyJhIjoi[A-Za-z0-9_-]{40,}")),
 ]
+# BotFather's form: the bot's numeric id, a colon, the secret, with or without "bot" in front (the API address).
+# One repeated letter after the colon is a placeholder, not a token (see shaped_secrets).
+TELEGRAM = re.compile(r"(?<!\d)\d{6,12}:([A-Za-z0-9_-]{30,})")
+# A bare random token with no prefix to know it by: 40 to 64 URL-safe characters standing alone as a value (after
+# a space, quote, = or :). Python's secrets.token_urlsafe(32) gives 43 of them (the brain-search and gateway
+# tokens); Cloudflare API tokens are 40. A run inside a longer base64 blob, a path or a dotted name does not count,
+# and it must look like random bytes (looks_random), so long names and git hashes pass. bin/sync has the same rule.
+BARE_TOKEN = re.compile(r"(?<![A-Za-z0-9_+/.-])[A-Za-z0-9_-]{40,64}(?![A-Za-z0-9_+/=.-])")
 ASSIGN = re.compile(r"""(?i)\b(password|passwd|secret|api[_-]?key|auth[_-]?token|access[_-]?token|client[_-]?secret)\b"""
                     r"""\s*[:=]\s*['"]([^'"\s]{8,})['"]""")
 PLACEHOLDER = re.compile(r"(?i)(x{4,}|your|example|changeme|placeholder|dummy|test|<|\$\{|\{\{|os\.environ|getenv)")
@@ -51,6 +60,27 @@ PLACEHOLDER = re.compile(r"(?i)(x{4,}|your|example|changeme|placeholder|dummy|te
 
 def mask(s: str) -> str:
     return s[:4] + "…" + s[-2:] if len(s) > 8 else "…"
+
+
+def looks_random(t: str) -> bool:
+    """True for a string that could be random bytes in URL-safe base64: upper and lower case, two or more digits,
+    about as many different characters as chance gives a string this long, and no alphabet run (ABCDEF, 012345).
+    Misses about 1 real token in 100; a long name such as Win32_PerfFormattedData_PerfProc_Process is not one."""
+    if not (any(c.isupper() for c in t) and any(c.islower() for c in t) and sum(c.isdigit() for c in t) >= 2):
+        return False
+    if len(set(t)) < 0.8 * 64 * (1 - (63 / 64) ** len(t)):
+        return False
+    run = longest = 1
+    for a, b in zip(t, t[1:]):
+        run = run + 1 if ord(b) - ord(a) == 1 else 1
+        longest = max(longest, run)
+    return longest < 6
+
+
+def shaped_secrets(line: str) -> list[tuple[str, str]]:
+    """(what it is, the text) for each secret in a line that is known by its shape alone, not by a prefix."""
+    found = [("Telegram bot token", m.group(0)) for m in TELEGRAM.finditer(line) if len(set(m.group(1))) >= 6]
+    return found + [(f"a bare token of {len(t)} characters", t) for t in BARE_TOKEN.findall(line) if looks_random(t)]
 
 
 def git(repo: Path, *a, text=True):
@@ -135,6 +165,8 @@ def check(repo: Path, everything: bool, staged: bool = False) -> tuple[list[str]
                 m = rx.search(line)
                 if m:
                     stop.append(f"{f}:{n}: {name} {mask(m.group(0))}")
+            for name, found in shaped_secrets(line):
+                stop.append(f"{f}:{n}: {name} {mask(found)}")
             m = ASSIGN.search(line)
             if m and not PLACEHOLDER.search(m.group(2)) and not PLACEHOLDER.search(line):
                 look.append(f"{f}:{n}: {m.group(1)} set to a literal {mask(m.group(2))}")
