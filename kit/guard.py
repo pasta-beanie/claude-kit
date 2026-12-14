@@ -2,6 +2,7 @@
 
   guard              the current repo: staged changes and commits not yet pushed
   guard --all        every tracked file (an audit of the whole repo as it stands)
+  guard --staged     only what is staged, no network (the pre-commit hook: hooks/pre-commit)
   guard PATH         another repo
 
 Stops (exit 1) on: anything that looks like a key, token or private key; secret files (.env,
@@ -70,8 +71,10 @@ def visibility(repo: Path) -> str:
         return "unknown"
 
 
-def outgoing(repo: Path, everything: bool) -> tuple[dict[str, str], str]:
+def outgoing(repo: Path, everything: bool, staged: bool = False) -> tuple[dict[str, str], str]:
     """{path: object spec to read it from} and a sentence saying what was checked."""
+    if staged:
+        return {f: f":{f}" for f in git(repo, "diff", "--cached", "--name-only", "--diff-filter=AM", "-z").split("\0") if f}, "staged changes"
     if everything:
         files = git(repo, "ls-files", "-z").split("\0")
         return {f: f"HEAD:{f}" for f in files if f}, "every tracked file"
@@ -106,9 +109,9 @@ def blob_text(repo: Path, spec: str) -> str | None:
     return r.stdout.decode(errors="ignore")
 
 
-def check(repo: Path, everything: bool) -> tuple[list[str], list[str], str, str, int]:
-    files, what = outgoing(repo, everything)
-    vis = visibility(repo)
+def check(repo: Path, everything: bool, staged: bool = False) -> tuple[list[str], list[str], str, str, int]:
+    files, what = outgoing(repo, everything, staged)
+    vis = "not checked" if staged else visibility(repo)
     stop, look = [], []
     for f, spec in sorted(files.items()):
         size = blob_size(repo, spec)
@@ -142,13 +145,14 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="guard", description=__doc__.split("\n")[0])
     ap.add_argument("path", nargs="?", default=".")
     ap.add_argument("--all", action="store_true")
+    ap.add_argument("--staged", action="store_true", help="only staged files, no network: for the pre-commit hook")
     a = ap.parse_args(argv)
     top = run(["git", "-C", a.path, "rev-parse", "--show-toplevel"]).strip()
     if not top:
         print(f"guard: {a.path} is not inside a git repo")
         return 1
     repo = Path(top)
-    stop, look, what, vis, n = check(repo, a.all)
+    stop, look, what, vis, n = check(repo, a.all, a.staged)
     print(f"guard: {repo.name} ({vis}), checked {n} file(s): {what}\n")
     if stop:
         print("STOP, don't push:")
