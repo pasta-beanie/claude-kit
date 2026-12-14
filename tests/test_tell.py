@@ -27,6 +27,13 @@ class TellTest(unittest.TestCase):
         self.assertEqual(tell.clip("  hi "), "hi")
         self.assertLessEqual(len(tell.clip("x" * 9000)), tell.LIMIT)
 
+    def test_multipart(self):
+        body, ctype = tell.multipart({"chat_id": "42"}, "voice", "a.ogg", b"OGGDATA")
+        b = ctype.split("boundary=")[1]
+        self.assertTrue(body.startswith(f"--{b}".encode()) and body.endswith(f"--{b}--\r\n".encode()))
+        self.assertIn(b'name="chat_id"\r\n\r\n42', body)
+        self.assertIn(b"OGGDATA", body)
+
 
 if __name__ == "__main__":
     unittest.main()

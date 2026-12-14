@@ -128,6 +128,7 @@ One SSH call to `bencpi@raspberrypi.local` (set `PI_HOST` to change). Shows upti
 ```bash
 tell "Render finished: 12 stills in out/stills"
 echo "long report" | tell -
+tell --voice "Your render is done"   # a voice note in Ben's Kokoro voice (blend 04), macOS say as fallback
 ```
 
 Ben, 14 Dec 2026: "this is for you to contact me". Goes only to Ben's own chat through the bot in `~/.claude/agent-os/telegram.json` (mode 600, never in git). One message per 30 s at most; a refused send exits 2. Messages over 4000 characters are cut. Tests: `tests.test_tell`.
