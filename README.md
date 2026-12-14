@@ -2,7 +2,7 @@
 
 A light set of commands that help Claude work on this Mac without wearing it out: hear and see media, check the machine and the Pi, keep track of every repo, stop secrets before a push, say when a long job ends, move big folders to another drive safely, proofread posts, talk OSC, set platform loudness, and sum up the day. All sixteen are on the PATH (linked into `~/.local/bin`), so they work from any folder.
 
-None of them delete, stop, commit or deploy anything. They read and report; what to do about it stays Ben's call. (Exceptions: `ding` runs the command you hand it; `offload` copies, `loud` and `proof --fix-dashes` write new files next to the original, and `osc send` sends what you tell it.)
+None of them delete, stop, commit or deploy anything. They read and report; what to do about it stays Ben's call. (Exceptions: `ding` runs the command you hand it; `offload` copies, `loud` and `proof --fix-dashes` write new files next to the original, and `osc send` sends what you tell it, and `tell` sends Ben a Telegram message.)
 
 | Command | What it's for |
 |---|---|
@@ -15,6 +15,7 @@ None of them delete, stop, commit or deploy anything. They read and report; what
 | `sync` | Commit, pull and push the workspace and every repo in `sync.conf`, on the Mac or in Git Bash on Windows |
 | `pi` | The Raspberry Pi in one look: heat, throttling, services, tunnel, public radio, whether its sonic-bin is behind |
 | `ding` | Run a long command, then a notification and a synthesized chime (rising for done, falling for failed) |
+| `tell` | Send Ben a Telegram message (his own chat only, at most one per 30 s) |
 | `wrapup` | End-of-session checklist: uncommitted and unpushed work, guard, what's still running, disk |
 | `wrapup-hook` | Runs `wrapup --sync` by itself when a Claude Code session ends (even one deleted from the sidebar). `wrapup-hook install` once; `wrapup-hook last` / `log` to check |
 | `offload` | Copy a big folder to another drive, verify every file by SHA-256, then print (never run) the command to remove the original |
@@ -121,6 +122,15 @@ pi --logs sonic-nursery     # journal lines of one user service (the Pi keeps no
 ```
 
 One SSH call to `bencpi@raspberrypi.local` (set `PI_HOST` to change). Shows uptime, temperature, throttling and under-voltage since boot, memory, disk, the three sonic-bin user services with how long they've been up and their restarts, cloudflared, failed units, the Pi's sonic-bin commit against the Mac's `origin/main`, the nursery log's last lines, and whether `radio.bnsh.io/radio.json` answers and how many fours are on air. Never starts, stops, restarts or pulls.
+
+## tell
+
+```bash
+tell "Render finished: 12 stills in out/stills"
+echo "long report" | tell -
+```
+
+Ben, 14 Dec 2026: "this is for you to contact me". Goes only to Ben's own chat through the bot in `~/.claude/agent-os/telegram.json` (mode 600, never in git). One message per 30 s at most; a refused send exits 2. Messages over 4000 characters are cut. Tests: `tests.test_tell`.
 
 ## ding
 
