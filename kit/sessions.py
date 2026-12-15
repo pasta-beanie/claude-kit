@@ -6,6 +6,7 @@
   sessions --follow             print each new step of every session as it happens (Ctrl-C stops)
   sessions --follow 3dc380cd    ...of one session
   sessions --json               the same, as JSON lines, for scripts and other agents
+  sessions --pc                 the Windows PC's sessions instead (read over SSH; works with every option above)
 
 States: working (a step in the last 2 minutes), waiting (asked Ben something), turn done, quiet, ended.
 Made for other agents (Claude, Codex, Grok) to watch sessions (Ben, 15 Dec 2026). It only reads ~/.claude/pet.
@@ -16,11 +17,46 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
 
 PET_DIR = Path(os.environ.get("PET_DIR", Path.home() / ".claude" / "pet"))
+PC_HOST = os.environ.get("PC_HOST", "benjc@bencpc")   # the PC writes the same pet log since 15 Dec 2026
+
+
+def pc(cmd: str, timeout: float = 20) -> str:
+    """Run one cmd.exe command on the PC; "" when it is off."""
+    try:
+        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", PC_HOST, cmd],
+                           capture_output=True, text=True, timeout=timeout)
+        return r.stdout if r.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def parse(lines, since: float) -> list[dict]:
+    rows = []
+    for line in lines:
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(d, dict) and isinstance(d.get("t"), (int, float)) and isinstance(d.get("s"), str) and d["t"] >= since:
+            rows.append(d)
+    rows.sort(key=lambda d: d["t"])
+    return rows
+
+
+def read_pc(since: float, now: float | None = None) -> list[dict] | None:
+    """The PC's pet events from `since` on, or None when the PC can't be reached."""
+    now = now or time.time()
+    days = sorted({day_file(since).name, day_file(now).name})
+    out = pc(" & ".join(f'type "%USERPROFILE%\\.claude\\pet\\{d}" 2>nul' for d in days) + " & echo __up__")
+    if "__up__" not in out:
+        return None
+    return parse(out.splitlines(), since)
 WORDS = ("prompt", "done", "wait")          # the kinds that carry Ben's or Claude's own words
 
 
@@ -31,21 +67,13 @@ def day_file(t: float | None = None) -> Path:
 def read(since: float, now: float | None = None) -> list[dict]:
     """Every pet event from `since` on, oldest first, across today's and yesterday's files."""
     now = now or time.time()
-    rows = []
+    lines = []
     for f in sorted({day_file(since), day_file(now - 86400), day_file(now)}):
         try:
-            lines = f.read_text(errors="replace").splitlines()
+            lines += f.read_text(errors="replace").splitlines()
         except OSError:
             continue
-        for line in lines:
-            try:
-                d = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(d, dict) and isinstance(d.get("t"), (int, float)) and isinstance(d.get("s"), str) and d["t"] >= since:
-                rows.append(d)
-    rows.sort(key=lambda d: d["t"])
-    return rows
+    return parse(lines, since)
 
 
 def apply_plan(items: list, x: str) -> list:
@@ -145,6 +173,23 @@ def line(d: dict, text: bool) -> str:
     return f"{time.strftime('%H:%M:%S', time.localtime(d['t']))} {d['s']} {d.get('p', ''):<14} {d.get('e', ''):<7} {describe(d, text)[:160]}"
 
 
+def follow_pc(only: str, as_json: bool, text: bool) -> None:
+    """Stream the PC's log: PowerShell waits on today's file and prints each new line."""
+    ps = "Get-Content -Wait -Tail 0 (Join-Path $env:USERPROFILE ('.claude\\pet\\' + (Get-Date -Format yyyy-MM-dd) + '.jsonl'))"
+    proc = subprocess.Popen(["ssh", "-o", "BatchMode=yes", PC_HOST, f'powershell -NoProfile -Command "{ps}"'],
+                            stdout=subprocess.PIPE, text=True)
+    try:
+        for raw in iter(proc.stdout.readline, ""):
+            rows = parse([raw], 0)
+            if not rows:
+                continue
+            d = rows[0]
+            if d["s"].startswith(only):
+                print(json.dumps(d if text else {**d, "x": describe(d)}) if as_json else line(d, text), flush=True)
+    finally:
+        proc.kill()
+
+
 def follow(only: str, as_json: bool, text: bool) -> None:
     f, pos = day_file(), None
     while True:
@@ -181,15 +226,19 @@ def main(argv=None) -> int:
     ap.add_argument("--follow", action="store_true", help="print new steps as they happen")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--text", action="store_true", help="include what Ben typed and the start of Claude's replies")
+    ap.add_argument("--pc", action="store_true", help="the Windows PC's sessions instead of the Mac's")
     a = ap.parse_args(argv)
     if a.follow:
         try:
-            follow(a.session, a.json, a.text)
+            (follow_pc if a.pc else follow)(a.session, a.json, a.text)
         except KeyboardInterrupt:
             pass
         return 0
     now = time.time()
-    rows = read(now - a.since * 60, now)
+    rows = read_pc(now - a.since * 60, now) if a.pc else read(now - a.since * 60, now)
+    if rows is None:
+        print("sessions: the PC is off or unreachable")
+        return 2
     if a.session:
         mine = [d for d in rows if d["s"].startswith(a.session)][-20:]
         if not mine:
