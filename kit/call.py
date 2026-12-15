@@ -1,7 +1,9 @@
 """call: structured voice calls between Ben and Claude (Ben, 15 Dec 2026: "a more official call format").
 
   call agenda "topic"     write a call sheet (agenda from the job board and cortex) and print it
-  call ask "topic"        same, then send Ben a Telegram voice note asking for a short call, agenda as caption
+  call ask "topic"        Claude asks Ben for a call. Talking points come on stdin, one per line
+                          (required: Claude prepares, leads, Ben just responds). Writes the sheet, then
+                          sends Ben a Telegram voice note with the points as its caption
   call last               print the newest call sheet's path (for writing the minutes after)
 
 The call itself happens in the Claude app's voice call. After it, Claude fills in the sheet's
@@ -49,19 +51,27 @@ def open_jobs(listing: str) -> list[str]:
     return out
 
 
-def build_sheet(topic: str, questions: list[str], jobs: list[str], when: str) -> str:
+def build_sheet(topic: str, questions: list[str], jobs: list[str], when: str, points: list[str] | None = None) -> str:
     q = "\n".join(f"- {x}" for x in questions) or "- (nothing open)"
     j = "\n".join(f"- {x}" for x in jobs) or "- (board is clear)"
+    tp = ""
+    if points:
+        tp = "## Talking points (Claude leads, Ben responds)\n" + "\n".join(f"{i}. {x}" for i, x in enumerate(points, 1)) + "\n\n"
     return (
-        f"# Call: {topic}\n\n{when}\n\n"
+        f"# Call: {topic}\n\n{when}\n\n{tp}"
         f"## Agenda\n1. {topic}\n2. Anything waiting on Ben (below)\n3. Decisions read back, then close\n\n"
         f"## Waiting on Ben\n{q}\n\n## Job board\n{j}\n\n"
         "## Decisions\n- (filled in after the call)\n\n## Actions\n- (filled in after the call)\n"
     )
 
 
-def short_caption(topic: str, questions: list[str], limit: int = 900) -> str:
-    lines = [f"Call about: {topic}", "Agenda: 1) the topic 2) what's waiting on you 3) decisions, close"]
+def short_caption(topic: str, questions: list[str], limit: int = 900, points: list[str] | None = None) -> str:
+    lines = [f"Call about: {topic}"]
+    if points:
+        lines.append("My talking points (I'll lead, you just respond):")
+        lines += [f"{i}. {p[:160]}" for i, p in enumerate(points[:6], 1)]
+        return "\n".join(lines)[:limit]
+    lines.append("Agenda: 1) the topic 2) what's waiting on you 3) decisions, close")
     if questions:
         lines.append("Waiting on you:")
         lines += [f"- {q[:120]}" for q in questions[:5]]
@@ -81,11 +91,11 @@ def gather() -> tuple[list[str], list[str]]:
     return questions, jobs
 
 
-def write_sheet(topic: str) -> tuple[Path, list[str]]:
+def write_sheet(topic: str, points: list[str] | None = None) -> tuple[Path, list[str]]:
     questions, jobs = gather()
     CALLS.mkdir(parents=True, exist_ok=True)
     path = CALLS / f"{time.strftime('%Y-%m-%d-%H%M')}-{slug(topic)}.md"
-    path.write_text(build_sheet(topic, questions, jobs, time.strftime("%d %b %Y, %H:%M")))
+    path.write_text(build_sheet(topic, questions, jobs, time.strftime("%d %b %Y, %H:%M"), points))
     return path, questions
 
 
@@ -107,13 +117,20 @@ def main(argv: list[str]) -> int:
     if not rest:
         print(f'call: say what the call is about: call {cmd} "topic"', file=sys.stderr)
         return 1
-    path, questions = write_sheet(rest)
+    points = None
+    if cmd == "ask":
+        points = [] if sys.stdin.isatty() else [l.strip().lstrip("-* ").strip() for l in sys.stdin.read().splitlines()]
+        points = [p for p in points if p]
+        if not points:
+            print('call: prepare talking points first, one per line on stdin: printf "point 1\\npoint 2\\n" | call ask "topic"', file=sys.stderr)
+            return 1
+    path, questions = write_sheet(rest, points)
     print(path.read_text())
     print(f"call sheet: {path}")
     if cmd == "ask":
         from kit import tell
         spoken = f"Hey Ben, can we hop on a quick call about {rest}? The agenda's in the caption. Open the Claude app and start a voice call when you're free."
-        return tell.send(spoken, voice=True, caption=short_caption(rest, questions))
+        return tell.send(spoken, voice=True, caption=short_caption(rest, questions, points=points))
     return 0
 
 

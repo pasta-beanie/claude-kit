@@ -40,6 +40,14 @@ class CallTest(unittest.TestCase):
         self.assertLessEqual(len(cap), 900)
         self.assertEqual(cap.count("\n- "), 5)
 
+    def test_talking_points(self):
+        sheet = call.build_sheet("t", [], [], "now", ["pick A or B", "ship tonight?"])
+        self.assertIn("## Talking points (Claude leads, Ben responds)\n1. pick A or B\n2. ship tonight?", sheet)
+        self.assertNotIn("Talking points", call.build_sheet("t", [], [], "now"))
+        cap = call.short_caption("t", ["q"], points=["pick A or B"])
+        self.assertIn("1. pick A or B", cap)
+        self.assertNotIn("q", cap.split("\n", 2)[-1])
+
     def test_slug(self):
         self.assertEqual(call.slug("Voice calls, v2!"), "voice-calls-v2")
         self.assertEqual(call.slug("!!!"), "call")
