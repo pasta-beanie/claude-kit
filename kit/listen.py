@@ -134,12 +134,29 @@ def ask_claude(text: str, session: str | None) -> tuple[str, str | None]:
 
 
 def typing(token: str, chat: int, done: threading.Event) -> None:
+    """Show "typing" while Claude works, and say so in words when a job runs long."""
+    start = time.time()
+    told = 0  # minutes already reported
     while not done.is_set():
         try:
             api(token, "sendChatAction", {"chat_id": chat, "action": "typing"}, timeout=10)
         except Exception:
             pass
+        mins = (time.time() - start) / 60
+        due = heads_up(mins, told)
+        if due:
+            told = due
+            say(token, chat, f"Still on it ({due} min so far). I'll reply when it's done; texts you send meanwhile wait their turn."
+                if due > 1 else "On it. This one's a bigger job, I'll reply when it's done.")
         done.wait(5)
+
+
+def heads_up(mins: float, told: int) -> int:
+    """Minute mark to report now, or 0: once at 1 min, then every 5 min."""
+    mark = 1 if mins >= 1 else 0
+    if mins >= 5:
+        mark = int(mins // 5) * 5
+    return mark if mark > told else 0
 
 
 def handle(token: str, chat: int, text: str, state: dict) -> None:

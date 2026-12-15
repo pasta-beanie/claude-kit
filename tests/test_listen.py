@@ -27,6 +27,14 @@ class ListenTest(unittest.TestCase):
     def test_empty_batch(self):
         self.assertEqual(listen.from_ben([], BEN), ([], 0, 0))
 
+    def test_heads_up(self):
+        self.assertEqual(listen.heads_up(0.5, 0), 0)  # quick jobs: no extra message
+        self.assertEqual(listen.heads_up(1.2, 0), 1)
+        self.assertEqual(listen.heads_up(3, 1), 0)
+        self.assertEqual(listen.heads_up(5.1, 1), 5)
+        self.assertEqual(listen.heads_up(7, 5), 0)
+        self.assertEqual(listen.heads_up(10.5, 5), 10)
+
     def test_chunks(self):
         self.assertEqual(listen.chunks("  "), ["(done, nothing to report)"])
         parts = listen.chunks("x" * 9000)
