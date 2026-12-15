@@ -1,0 +1,38 @@
+import unittest
+
+from kit import listen
+
+BEN = 42
+
+
+def msg(uid, chat, sender, text="hi", kind="private", key="message"):
+    return {"update_id": uid, key: {"chat": {"id": chat, "type": kind}, "from": {"id": sender}, "text": text}}
+
+
+class ListenTest(unittest.TestCase):
+    def test_only_ben_gets_through(self):
+        updates = [
+            msg(1, BEN, BEN, "from ben"),
+            msg(2, 99, 99, "stranger"),  # another person's chat
+            msg(3, BEN, 99, "spoofed sender"),  # right chat, wrong sender
+            msg(4, BEN, BEN, "group", kind="group"),  # not his private chat
+            msg(5, BEN, BEN, "edited", key="edited_message"),  # edits are ignored
+            {"update_id": 6},  # no message at all
+        ]
+        texts, offset, dropped = listen.from_ben(updates, BEN)
+        self.assertEqual(texts, ["from ben"])
+        self.assertEqual(dropped, 5)
+        self.assertEqual(offset, 7)  # moves past dropped updates too, so they never come back
+
+    def test_empty_batch(self):
+        self.assertEqual(listen.from_ben([], BEN), ([], 0, 0))
+
+    def test_chunks(self):
+        self.assertEqual(listen.chunks("  "), ["(done, nothing to report)"])
+        parts = listen.chunks("x" * 9000)
+        self.assertEqual(len(parts), 3)
+        self.assertTrue(all(len(p) <= listen.CHUNK for p in parts))
+
+
+if __name__ == "__main__":
+    unittest.main()

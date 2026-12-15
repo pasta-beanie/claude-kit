@@ -2,7 +2,7 @@
 
 A light set of commands that help Claude work on this Mac without wearing it out: hear and see media, check the machine and the Pi, keep track of every repo, stop secrets before a push, say when a long job ends, move big folders to another drive safely, proofread posts, talk OSC, set platform loudness, and sum up the day. All sixteen are on the PATH (linked into `~/.local/bin`), so they work from any folder.
 
-None of them delete, stop, commit or deploy anything. They read and report; what to do about it stays Ben's call. (Exceptions: `ding` runs the command you hand it; `offload` copies, `loud` and `proof --fix-dashes` write new files next to the original, and `osc send` sends what you tell it, and `tell` sends Ben a Telegram message.)
+None of them delete, stop, commit or deploy anything. They read and report; what to do about it stays Ben's call. (Exceptions: `ding` runs the command you hand it; `offload` copies, `loud` and `proof --fix-dashes` write new files next to the original, and `osc send` sends what you tell it, and `tell` sends Ben a Telegram message. `listen` is the one that acts: it hands Ben's own Telegram texts to Claude.)
 
 | Command | What it's for |
 |---|---|
@@ -16,6 +16,7 @@ None of them delete, stop, commit or deploy anything. They read and report; what
 | `pi` | The Raspberry Pi in one look: heat, throttling, services, tunnel, public radio, whether its sonic-bin is behind |
 | `ding` | Run a long command, then a notification and a synthesized chime (rising for done, falling for failed) |
 | `tell` | Send Ben a Telegram message (his own chat only, at most one per 30 s) |
+| `listen` | Ben texts the bot, Claude on the Mac does it and replies (his chat only; `listen on`/`off`/`status`) |
 | `wrapup` | End-of-session checklist: uncommitted and unpushed work, guard, what's still running, disk |
 | `wrapup-hook` | Runs `wrapup --sync` by itself when a Claude Code session ends (even one deleted from the sidebar). `wrapup-hook install` once; `wrapup-hook last` / `log` to check |
 | `offload` | Copy a big folder to another drive, verify every file by SHA-256, then print (never run) the command to remove the original |
@@ -132,6 +133,16 @@ tell --voice "Your render is done"   # a voice note in Ben's Kokoro voice (blend
 ```
 
 Ben, 14 Dec 2026: "this is for you to contact me". Goes only to Ben's own chat through the bot in `~/.claude/agent-os/telegram.json` (mode 600, never in git). One message per 30 s at most; a refused send exits 2. Messages over 4000 characters are cut. Tests: `tests.test_tell`.
+
+## listen
+
+```bash
+listen on       # start now and at every login (launchd job io.bnsh.telegram-listen)
+listen off      # stop it and keep it off
+listen status   # on or off, plus the last log lines
+```
+
+Ben, 15 Dec 2026: "set up telegram so i can send you messages". A launchd job long-polls the same bot `tell` uses. Each text from Ben's own chat goes to headless `claude -p` (Opus, medium effort, auto permission mode) in `~/Documents/claude`, and the answer comes back as a reply. Texts within two hours continue the same conversation, so "yes" answers a question Claude asked; `/new` starts fresh. Messages from any other chat, groups, edits and non-text are dropped without reaching Claude. The hard rules still hold: money, messaging other people, deletions and credentials get asked about, not done. The log (`~/.claude/agent-os/listen.log`) keeps times and lengths, never message text. Messages Telegram held while the Mac was off (up to 24 h) are handled when it comes back. Tests: `tests.test_listen`.
 
 ## ding
 
