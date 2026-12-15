@@ -24,9 +24,10 @@ def find_repos(root: Path = WORKSPACE) -> list[Path]:
     for dirpath, dirnames, filenames in os.walk(root):
         p = Path(dirpath)
         if ".git" in dirnames or ".git" in filenames:
-            if ".claude" not in p.parts:                # Claude worktrees belong to their repo
-                out.append(p)
-        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and d != ".claude"]
+            out.append(p)
+        # Claude worktrees (.claude/worktrees) belong to their repo; the .claude repo itself is listed (15 Dec 2026:
+        # skipping all of .claude hid the orchestration repo from `repos` and `today`)
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not (d == "worktrees" and p.name == ".claude")]
     return sorted(out)
 
 

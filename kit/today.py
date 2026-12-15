@@ -37,6 +37,19 @@ def commits(repo, since: str) -> list[dict]:
     return rows
 
 
+def only_once(found: dict) -> dict:
+    """A worktree (a factory job's .jobs/<repo>-N, say) shares its repo's history, and `log --all` lists the same
+    commits in each copy: count every commit once, under the shortest path (the main checkout), so 94 brain
+    commits are not shown nine times (seen 15 Dec 2026)."""
+    seen, out = set(), {}
+    for repo in sorted(found, key=lambda r: (".jobs" in r.parts, len(r.parts), str(r))):
+        mine = [c for c in found[repo] if c["hash"] not in seen]
+        seen.update(c["hash"] for c in found[repo])
+        if mine:
+            out[repo] = mine
+    return dict(sorted(out.items()))
+
+
 def pi_births(since: dt.datetime) -> int | None:
     from .pi import HOST, REPO
     try:
@@ -66,6 +79,7 @@ def main(argv=None) -> int:
     with ThreadPoolExecutor(8) as ex:
         found = dict(zip(repos, ex.map(lambda r: commits(r, since), repos)))
     found = {r: c for r, c in found.items() if c and "_archive" not in r.parts}
+    found = only_once(found)
     births = None if a.no_pi else pi_births(start)
     total = sum(len(c) for c in found.values())
     label = "today" if not a.days or a.days == 1 else f"the last {a.days} days"
