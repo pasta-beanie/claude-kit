@@ -39,6 +39,15 @@ class PcJob(unittest.TestCase):
         self.assertEqual(u, {"ok": True, "secs": 130, "tokens_in": 300, "tokens_out": 7, "cost": 0.032})
         self.assertEqual(pcjob.usage("nothing here"), {})
 
+    def test_guarded_carries_the_command_and_limit_intact(self):
+        import base64, re
+        out = pcjob.guarded('cd /d "C:\\x" && type "a b.md" | claude -p > "l.json"', 1500)
+        script = base64.b64decode(out.split()[-1]).decode("utf-16-le")
+        self.assertIn("AddSeconds(1500)", script)
+        inner = re.search(r"FromBase64String\('([^']+)'\)", script).group(1)
+        self.assertEqual(base64.b64decode(inner).decode(), 'cd /d "C:\\x" && type "a b.md" | claude -p > "l.json"')
+        self.assertIn("taskkill /T /F", script)
+
 
 if __name__ == "__main__":
     unittest.main()

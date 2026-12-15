@@ -8,7 +8,7 @@ What it does, in order (Ben, 15 Dec 2026: "put heavy tasks onto the PC and then 
 1. checks the PC answers over SSH; if it is off, says so and stops (the job waits for the Mac or a later try)
 2. waits until Syncthing has carried every brief to the PC (pc-jobs is its own two-way folder)
 3. starts every worker at once: claude -p with the model and effort set, no shell tool, edits allowed only as the
-   brief says; each writes logs/<name>.json (its usage) and logs/<name>.err
+   brief says, each under a watcher on the PC that ends it at --timeout or if the Mac's connection drops; each writes logs/<name>.json (its usage) and logs/<name>.err
 4. asks the PC's Syncthing to rescan (it does not notice files its own headless workers write, seen 15 Dec 2026)
    and waits until the logs are back on the Mac (the Mac's is nudged the same way when the briefs go out)
 5. prints one line per worker (seconds, tokens, cost, ok or not) and adds each to runs.jsonl for the waste report
@@ -18,6 +18,7 @@ It reads and runs only inside pc-jobs/<job>. It never deletes, never pushes, nev
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import re
@@ -66,6 +67,30 @@ def worker_command(pc_root: str, where: str, name: str, model: str, effort: str)
     return (f'cd /d "{pc_root}" && type "{where}\\briefs\\{name}.md" | claude -p --model {model} --effort {effort} '
             f'--output-format json --permission-mode acceptEdits --disallowedTools Bash '
             f'> "{where}\\logs\\{name}.json" 2> "{where}\\logs\\{name}.err"')
+
+
+# Windows keeps a remote command running after its SSH connection is gone (seen 13 Dec 2026 with Score's followers),
+# so killing ssh on the Mac would leave the worker running on the PC. This watcher runs ON the PC: it starts the
+# worker, and ends it with everything it started (taskkill /T) when its time is up or the Mac's connection drops.
+GUARD = r"""
+$shell = (Get-CimInstance Win32_Process -Filter "ProcessId=$PID").ParentProcessId
+$ssh = (Get-CimInstance Win32_Process -Filter "ProcessId=$shell").ParentProcessId
+$si = New-Object Diagnostics.ProcessStartInfo 'cmd.exe', ('/c ' + [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('CMD')))
+$si.UseShellExecute = $false
+$p = [Diagnostics.Process]::Start($si)
+$end = (Get-Date).AddSeconds(LIMIT)
+while (-not $p.WaitForExit(2000)) {
+  $gone = -not (Get-Process -Id $ssh -ErrorAction SilentlyContinue)
+  if ($gone -or (Get-Date) -gt $end) { taskkill /T /F /PID $p.Id *> $null; if ($gone) { exit 125 } else { exit 124 } }
+}
+exit $p.ExitCode
+"""
+
+
+def guarded(cmd: str, limit: int) -> str:
+    """cmd run under GUARD on the PC, sent as base64 so no shell on the way re-quotes it."""
+    script = GUARD.replace("CMD", base64.b64encode(cmd.encode()).decode()).replace("LIMIT", str(int(limit)))
+    return "powershell -NoProfile -EncodedCommand " + base64.b64encode(script.encode("utf-16-le")).decode()
 
 
 def usage(text: str) -> dict:
@@ -156,7 +181,8 @@ def main(argv=None) -> int:
 
     def run(name: str) -> int:
         try:
-            return ssh(worker_command(pc_root, where, name, a.model, a.effort), timeout=a.timeout).returncode
+            # the PC ends the worker at --timeout; the Mac waits a minute longer before giving up on the connection
+            return ssh(guarded(worker_command(pc_root, where, name, a.model, a.effort), a.timeout), timeout=a.timeout + 60).returncode
         except subprocess.TimeoutExpired:
             return 124
     print("pcjob: running on the PC (watch it on Score: http://127.0.0.1:8765/score)")
@@ -164,8 +190,15 @@ def main(argv=None) -> int:
         codes = dict(zip(names, pool.map(run, names)))
     ended = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
-    back = lambda: all((job / "logs" / f"{n}.json").exists() for n in names)
-    if not wait(back, 120, every=5, nudge=rescan_pc):
+    def finished(n: str) -> bool:
+        """The worker's log is back WITH its result line: Syncthing also copies the empty file made when it started."""
+        log = job / "logs" / f"{n}.json"
+        try:
+            return bool(usage(log.read_text(errors="replace")))
+        except OSError:
+            return False
+    back = lambda: all(finished(n) or codes[n] != 0 for n in names)
+    if not wait(back, 120, every=5, nudge=lambda: (rescan_pc(), rescan_mac())):
         print("pcjob: some logs have not come back yet; they are on the PC in", where)
 
     runs = Path(os.environ.get("FACTORY_RUNS_DIR") or Path.home() / ".claude" / "factory-runs") / "runs.jsonl"
