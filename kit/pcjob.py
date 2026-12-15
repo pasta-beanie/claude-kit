@@ -102,11 +102,19 @@ def usage(text: str) -> dict:
             continue
         if isinstance(d, dict) and "usage" in d:
             u = d["usage"]
-            return {"ok": d.get("subtype") == "success" and not d.get("is_error"),
+            return {"ok": d.get("subtype") == "success" and not d.get("is_error"), "session": d.get("session_id", ""),
                     "secs": round(d.get("duration_ms", 0) / 1000),
                     "tokens_in": sum(u.get(k, 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")),
                     "tokens_out": u.get("output_tokens", 0), "cost": round(d.get("total_cost_usd", 0.0), 3)}
     return {}
+
+
+def last_session(log: Path) -> str:
+    """The session id in a worker's log, "" when it has no result line (or no log)."""
+    try:
+        return usage(log.read_text(errors="replace")).get("session", "") or ""
+    except OSError:
+        return ""
 
 
 def rescan_mac() -> None:
@@ -120,10 +128,15 @@ def rescan_mac() -> None:
         pass
 
 
+_PC_KEY: list = []
+
+
 def rescan_pc() -> None:
-    # Syncthing came from winget, whose folder name carries the version: find it rather than fix it
-    exe = ssh(r'dir /s /b "%LOCALAPPDATA%\Microsoft\WinGet\Packages\syncthing.exe"').stdout.split("\n")[0].strip()
-    key = exe and ssh(f'"{exe}" cli config gui apikey get').stdout.strip()
+    if not _PC_KEY:   # looked up once per run: finding the exe searches a folder tree on the PC
+        # Syncthing came from winget, whose folder name carries the version: find it rather than fix it
+        exe = ssh(r'dir /s /b "%LOCALAPPDATA%\Microsoft\WinGet\Packages\syncthing.exe"').stdout.split("\n")[0].strip()
+        _PC_KEY.append(exe and ssh(f'"{exe}" cli config gui apikey get').stdout.strip())
+    key = _PC_KEY[0]
     if key:
         ssh(f'curl.exe -s -X POST -H "X-API-Key: {key}" "http://127.0.0.1:8384/rest/db/scan?folder=pc-jobs"')
 
@@ -178,6 +191,8 @@ def main(argv=None) -> int:
     ssh(f'mkdir "{where}\\logs" "{where}\\out" 2>nul')
 
     started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    # A rerun finds the last run's logs already holding a result: remember whose they were, so only new ones count.
+    before = {n: last_session(job / "logs" / f"{n}.json") for n in names}
 
     def run(name: str) -> int:
         try:
@@ -191,12 +206,10 @@ def main(argv=None) -> int:
     ended = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
     def finished(n: str) -> bool:
-        """The worker's log is back WITH its result line: Syncthing also copies the empty file made when it started."""
-        log = job / "logs" / f"{n}.json"
-        try:
-            return bool(usage(log.read_text(errors="replace")))
-        except OSError:
-            return False
+        """The worker's log is back WITH a new result line: Syncthing also copies the empty file made when it starts,
+        and a rerun starts from the previous run's log."""
+        now = last_session(job / "logs" / f"{n}.json")
+        return bool(now) and now != before[n]
     back = lambda: all(finished(n) or codes[n] != 0 for n in names)
     if not wait(back, 120, every=5, nudge=lambda: (rescan_pc(), rescan_mac())):
         print("pcjob: some logs have not come back yet; they are on the PC in", where)
@@ -207,6 +220,8 @@ def main(argv=None) -> int:
     for n in names:
         log = job / "logs" / f"{n}.json"
         u = usage(log.read_text(errors="replace")) if log.exists() else {}
+        if u and u.get("session") == before[n]:
+            u = {}   # still the previous run's log: this run's result never came back
         ok = codes[n] == 0 and u.get("ok", False)
         failed += not ok
         total += u.get("cost", 0)

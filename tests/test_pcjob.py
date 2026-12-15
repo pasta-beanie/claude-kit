@@ -36,7 +36,7 @@ class PcJob(unittest.TestCase):
         row = {"subtype": "success", "is_error": False, "duration_ms": 130000, "total_cost_usd": 0.0322,
                "usage": {"input_tokens": 10, "cache_read_input_tokens": 200, "cache_creation_input_tokens": 90, "output_tokens": 7}}
         u = pcjob.usage("warning: something\n" + json.dumps(row) + "\nmore\n")
-        self.assertEqual(u, {"ok": True, "secs": 130, "tokens_in": 300, "tokens_out": 7, "cost": 0.032})
+        self.assertEqual(u, {"ok": True, "session": "", "secs": 130, "tokens_in": 300, "tokens_out": 7, "cost": 0.032})
         self.assertEqual(pcjob.usage("nothing here"), {})
 
     def test_guarded_carries_the_command_and_limit_intact(self):
@@ -47,6 +47,15 @@ class PcJob(unittest.TestCase):
         inner = re.search(r"FromBase64String\('([^']+)'\)", script).group(1)
         self.assertEqual(base64.b64decode(inner).decode(), 'cd /d "C:\\x" && type "a b.md" | claude -p > "l.json"')
         self.assertIn("taskkill /T /F", script)
+
+    def test_last_session_tells_runs_apart(self):
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d, "a.json")
+            self.assertEqual(pcjob.last_session(log), "")
+            log.write_text("")
+            self.assertEqual(pcjob.last_session(log), "")
+            log.write_text(json.dumps({"session_id": "s1", "usage": {}}))
+            self.assertEqual(pcjob.last_session(log), "s1")
 
 
 if __name__ == "__main__":
