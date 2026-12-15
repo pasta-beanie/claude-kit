@@ -81,7 +81,8 @@ def multipart(fields: dict[str, str], name: str, filename: str, blob: bytes) -> 
     return b"".join(parts) + f"--{b}--\r\n".encode(), f"multipart/form-data; boundary={b}"
 
 
-def send(text: str, voice: bool = False) -> int:
+def send(text: str, voice: bool = False, caption: str | None = None) -> int:
+    """caption: for a voice note, text shown under it instead of the spoken words (used by `call ask`)."""
     cfg = config()
     if cfg is None:
         print("tell: Telegram isn't set up (~/.claude/agent-os/telegram.json)", file=sys.stderr)
@@ -98,7 +99,7 @@ def send(text: str, voice: bool = False) -> int:
             if ogg is None:
                 print("tell: couldn't render the voice note", file=sys.stderr)
                 return 1
-            body, ctype = multipart({"chat_id": str(chat), "caption": clip(text)[:1000]}, "voice", "claude.ogg", ogg.read_bytes())
+            body, ctype = multipart({"chat_id": str(chat), "caption": clip(caption if caption is not None else text)[:1000]}, "voice", "claude.ogg", ogg.read_bytes())
         req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendVoice", data=body, headers={"Content-Type": ctype})
     else:
         data = urllib.parse.urlencode({"chat_id": chat, "text": clip(text)}).encode()

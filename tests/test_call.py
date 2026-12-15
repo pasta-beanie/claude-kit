@@ -1,0 +1,54 @@
+import unittest
+
+from kit import call
+
+CORTEX = """# Cortex
+
+## Active experiments
+- job 20 [planning] Market research
+
+## Open questions and decisions
+- question: Synthetic Brain's run is waiting on Ben
+- inbox decision: something
+
+## Other
+- not this
+"""
+
+JOBS = """  id  state      model/effort    tries  repo               title
+   1  landed     haiku/high          0  brain              Eval thing
+  19  planning   opus/medium         1  .claude            Research: patterns
+  22  queued     haiku/low           0  .claude            Job outcomes feed waste.py
+"""
+
+
+class CallTest(unittest.TestCase):
+    def test_section(self):
+        self.assertEqual(call.section(CORTEX, "Open questions and decisions"),
+                         ["question: Synthetic Brain's run is waiting on Ben", "inbox decision: something"])
+        self.assertEqual(call.section(CORTEX, "Missing"), [])
+
+    def test_open_jobs(self):
+        self.assertEqual(call.open_jobs(JOBS), ["job 19 [planning] Research: patterns",
+                                                "job 22 [queued] Job outcomes feed waste.py"])
+
+    def test_sheet_and_caption(self):
+        sheet = call.build_sheet("voice calls", ["q1"], [], "15 Dec")
+        for part in ("# Call: voice calls", "## Agenda", "- q1", "(board is clear)", "## Decisions", "## Actions"):
+            self.assertIn(part, sheet)
+        cap = call.short_caption("x", ["q" * 500] * 9)
+        self.assertLessEqual(len(cap), 900)
+        self.assertEqual(cap.count("\n- "), 5)
+
+    def test_slug(self):
+        self.assertEqual(call.slug("Voice calls, v2!"), "voice-calls-v2")
+        self.assertEqual(call.slug("!!!"), "call")
+
+    def test_usage(self):
+        self.assertEqual(call.main([]), 1)
+        self.assertEqual(call.main(["agenda"]), 1)  # no topic
+        self.assertEqual(call.main(["nope", "x"]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

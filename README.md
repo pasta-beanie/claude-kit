@@ -20,6 +20,7 @@ None of them delete, stop, commit or deploy anything. They read and report; what
 | `quota` | How much of Codex's 5-hour and weekly usage is left, refreshing a stale reading first; exit 1 at 80% or more. Run it before parallel Codex work |
 | `sessions` | What every Claude Code session on this Mac is doing, live (state, step, plan); `--follow` streams new steps, `--json` for other agents, `--pc` for the Windows PC. Ben's words stay out unless `--text` |
 | `nudge` | Get a message to a busy session after its next tool step instead of when its turn ends (`nudge <id> "..."`; `nudge --list`) |
+| `call` | A proper voice call with Ben: `call agenda "topic"` writes a call sheet (agenda from cortex and the job board), `call ask "topic"` also sends him a voice note asking for a quick call, `call last` finds the sheet to write up. Sheets live in the private workspace. Tests: `tests.test_call` |
 | `listen` | Ben texts the bot, Claude on the Mac does it and replies (his chat only; `listen on`/`off`/`status`) |
 | `wrapup` | End-of-session checklist: uncommitted and unpushed work, guard, what's still running, disk |
 | `wrapup-hook` | Runs `wrapup --sync` by itself when a Claude Code session ends (even one deleted from the sidebar). `wrapup-hook install` once; `wrapup-hook last` / `log` to check |
