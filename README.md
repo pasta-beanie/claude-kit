@@ -17,6 +17,7 @@ None of them delete, stop, commit or deploy anything. They read and report; what
 | `ding` | Run a long command, then a notification and a synthesized chime (rising for done, falling for failed) |
 | `tell` | Send Ben a Telegram message (his own chat only, at most one per 30 s) |
 | `pcjob` | Run a job's worker briefs in parallel on the Windows PC with headless Claude; Syncthing brings the results back, and each run goes in the waste report |
+| `sessions` | What every Claude Code session on this Mac is doing, live (state, step, plan); `--follow` streams new steps, `--json` for other agents. Ben's words stay out unless `--text` |
 | `listen` | Ben texts the bot, Claude on the Mac does it and replies (his chat only; `listen on`/`off`/`status`) |
 | `wrapup` | End-of-session checklist: uncommitted and unpushed work, guard, what's still running, disk |
 | `wrapup-hook` | Runs `wrapup --sync` by itself when a Claude Code session ends (even one deleted from the sidebar). `wrapup-hook install` once; `wrapup-hook last` / `log` to check |
