@@ -1,0 +1,22 @@
+#!/bin/bash
+# Global git hooks (core.hooksPath points here). Every hook name links to this one script.
+# 1. pre-push first asks the publish gate: pushes to a PUBLIC GitHub repo wait for Ben's approval
+#    (Ben, 16 Dec 2026: "anything that goes public needs my approval. always").
+# 2. Then the repo's own hook of the same name runs, exactly as if core.hooksPath were unset.
+name="$(basename "$0")"
+if [ "$name" = pre-push ]; then
+  input="$(cat)"
+  gate="$HOME/Documents/claude/.claude/scripts/publish_gate.py"
+  if [ -f "$gate" ]; then
+    printf '%s\n' "$input" | python3 -B "$gate" prepush "$1" "$2" || exit 1
+  elif printf '%s' "$2" | grep -q github.com; then
+    echo "publish gate missing ($gate); refusing a push to $2" >&2; exit 1
+  fi
+fi
+# the repo's own hooks folder (not --git-path, which follows core.hooksPath straight back here)
+common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+local_hook="$common/hooks/$name"
+self="$(cd "$(dirname "$0")" && pwd)/dispatch"
+if [ -n "$common" ] && [ -x "$local_hook" ] && [ "$(readlink -f "$local_hook")" != "$(readlink -f "$self")" ]; then
+  if [ "$name" = pre-push ]; then printf '%s\n' "$input" | "$local_hook" "$@"; else exec "$local_hook" "$@"; fi
+fi
