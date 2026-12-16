@@ -42,6 +42,7 @@ TOKENS = [
     ("Stripe live key", re.compile(r"\b[sr]k_live_[A-Za-z0-9]{16,}")),
     ("Slack token", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}")),
     ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+    ("xAI (Grok) key", re.compile(r"\bxai-[A-Za-z0-9]{20,}")),
     ("private key", re.compile(r"-----BEGIN (RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY")),
     ("Cloudflare tunnel token", re.compile(r"\beyJhIjoi[A-Za-z0-9_-]{40,}")),
 ]
