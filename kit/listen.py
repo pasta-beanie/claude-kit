@@ -125,7 +125,8 @@ def ask_claude(text: str, session: str | None) -> tuple[str, str | None]:
     if session:
         cmd += ["--resume", session]
     try:
-        r = subprocess.run(cmd, cwd=WORKSPACE, capture_output=True, text=True, timeout=RUN_LIMIT)
+        r = subprocess.run(cmd, cwd=WORKSPACE, capture_output=True, text=True, timeout=RUN_LIMIT,
+                           env=dict(os.environ, ENABLE_CLAUDEAI_MCP_SERVERS="false"))  # no claude.ai connectors in background sessions (16 Dec 2026: bench sessions locked Brain Edge)
     except subprocess.TimeoutExpired:
         return f"That ran past {RUN_LIMIT // 60} minutes, so I stopped it. Try a smaller ask, or check it on the Mac.", session
     except OSError as e:

@@ -204,7 +204,8 @@ def ask_haiku(item: dict) -> dict:
            "--allowedTools", "Agent", "mcp__youtube-transcript__get_transcript",
            "mcp__youtube-transcript__get_video_info", "WebFetch", "WebSearch",
            "--disallowedTools", "Bash", "Write", "Edit", "NotebookEdit", "Read", "Glob", "Grep"]
-    r = subprocess.run(cmd, cwd=WORKSPACE, capture_output=True, text=True, timeout=RUN_LIMIT)
+    r = subprocess.run(cmd, cwd=WORKSPACE, capture_output=True, text=True, timeout=RUN_LIMIT,
+                       env=dict(os.environ, ENABLE_CLAUDEAI_MCP_SERVERS="false"))  # no claude.ai connectors in background sessions (16 Dec 2026: bench sessions locked Brain Edge)
     try:
         out = str(json.loads(r.stdout).get("result") or "")
     except ValueError:

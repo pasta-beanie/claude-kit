@@ -64,7 +64,7 @@ def pc_dir(job: Path, pc_root: str) -> str:
 
 def worker_command(pc_root: str, where: str, name: str, model: str, effort: str) -> str:
     """One worker, run by cmd.exe on the PC: the brief goes in on stdin, usage JSON and errors to separate files."""
-    return (f'cd /d "{pc_root}" && type "{where}\\briefs\\{name}.md" | claude -p --model {model} --effort {effort} '
+    return (f'set "ENABLE_CLAUDEAI_MCP_SERVERS=false" && cd /d "{pc_root}" && type "{where}\\briefs\\{name}.md" | claude -p --model {model} --effort {effort} '
             f'--output-format json --permission-mode acceptEdits --disallowedTools Bash '
             f'> "{where}\\logs\\{name}.json" 2> "{where}\\logs\\{name}.err"')
 
