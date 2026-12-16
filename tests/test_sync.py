@@ -1,6 +1,7 @@
 """sync's own secret check (bin/sync, plain bash): the same shapes guard stops, on a throwaway workspace."""
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -106,6 +107,102 @@ class SameRuleAsGuard(unittest.TestCase):
         for line in LEAKS + HARMLESS + edge:
             with self.subTest(line[:16]):
                 self.assertEqual(self.awk_says(line), bool(guard.shaped_secrets(line)))
+
+
+# A stand-in git on PATH: a push from the repo named "gated" gets the publish gate's refusal, a push from "rejected"
+# a plain rejection. Every other git call goes to the real git.
+FAKE_GIT = """#!/bin/bash
+if [ "$1" = push ]; then
+  case "${PWD##*/}" in
+    gated) echo "publish gate: owner/gated puts content live, so this push waits for Ben (P41). It goes through once he replies 'approve P41'; push again then. Don't work around this." >&2; exit 1 ;;
+    rejected) echo "! [rejected]        main -> main (non-fast-forward)" >&2; exit 1 ;;
+  esac
+fi
+exec "$REAL_GIT" "$@"
+"""
+
+
+class PublishGate(unittest.TestCase):
+    """A push the publish gate holds is reported as held, not as a failure; the other repos still sync."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.ws = self.tmp / "ws"
+        self.ws.mkdir()
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        (self.bin / "git").write_text(FAKE_GIT)
+        (self.bin / "git").chmod(0o755)
+        self.real_git = shutil.which("git")
+
+    def repo(self, name):
+        remote = self.tmp / f"{name}.git"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+        path = self.ws / name
+        path.mkdir()
+        git(path, "init", "-q", "-b", "main")
+        git(path, "config", "user.email", "t@t")
+        git(path, "config", "user.name", "t")
+        git(path, "config", "core.hooksPath", str(self.tmp / "no-hooks"))
+        (path / "README.txt").write_text("start\n")
+        git(path, "add", "-A")
+        git(path, "commit", "-q", "-m", "start")
+        git(path, "remote", "add", "origin", str(remote))
+        git(path, "push", "-q", "-u", "origin", "main")
+        return path
+
+    def conf(self, *lines):
+        (self.ws / "sync.conf").write_text("\n".join(("skip .",) + lines) + "\n")
+
+    def commit(self, path, name):
+        (path / name).write_text("change\n")
+        git(path, "add", "-A")
+        git(path, "commit", "-q", "-m", name)
+
+    def sync(self):
+        env = dict(os.environ, SYNC_ROOT=str(self.ws), REAL_GIT=self.real_git,
+                   PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}")
+        r = subprocess.run(["bash", str(SYNC)], env=env, capture_output=True, text=True)
+        return r.returncode, r.stdout + r.stderr
+
+    def test_gated_push_is_held_and_the_others_still_sync(self):
+        gated = self.repo("gated")
+        private = self.repo("private")
+        self.conf("push gated", "auto private")
+        self.commit(gated, "live.txt")
+        (private / "notes.txt").write_text("private work\n")
+        code, out = self.sync()
+        self.assertEqual(code, 0, out)
+        self.assertIn("held for Ben's approval: gated (P41)", out)
+        self.assertIn("1 synced, 1 held for Ben's approval: gated (P41).", out)
+        self.assertNotIn("✗", out)
+        self.assertNotIn("⚠", out)
+        self.assertNotIn("All ", out)
+        self.assertEqual(git(gated, "rev-list", "--count", "@{u}..HEAD"), "1")   # still waiting, not pushed
+        self.assertEqual(git(private, "status", "--porcelain"), "")
+        self.assertEqual(git(private, "rev-parse", "HEAD"), git(private, "rev-parse", "@{u}"))   # private was pushed
+
+    def test_only_a_gated_push_still_exits_zero(self):
+        gated = self.repo("gated")
+        self.conf("push gated")
+        self.commit(gated, "live.txt")
+        code, out = self.sync()
+        self.assertEqual(code, 0, out)
+        self.assertIn("0 synced, 1 held for Ben's approval: gated (P41).", out)
+
+    def test_any_other_push_failure_is_still_an_error(self):
+        rejected = self.repo("rejected")
+        private = self.repo("private")
+        self.conf("push rejected", "auto private")
+        self.commit(rejected, "change.txt")
+        (private / "notes.txt").write_text("private work\n")
+        code, out = self.sync()
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("✗ rejected", out)
+        self.assertIn("push failed", out)
+        self.assertNotIn("held for Ben", out)
+        self.assertIn("1 synced, 0 need a look (⚠), 1 failed (✗).", out)
+        self.assertEqual(git(private, "rev-parse", "HEAD"), git(private, "rev-parse", "@{u}"))
 
 
 if __name__ == "__main__":

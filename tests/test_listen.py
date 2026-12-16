@@ -1,3 +1,4 @@
+import os
 import unittest
 
 from kit import listen
@@ -51,3 +52,29 @@ class ListenTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PublishDecisionTest(unittest.TestCase):
+    def test_approve_goes_to_gate_not_claude(self):
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"PUBLISH_GATE_DIR": d}):
+            from kit import listen
+            spec = __import__("importlib.util").util.spec_from_file_location("pg", listen.GATE)
+            pg = __import__("importlib.util").util.module_from_spec(spec); spec.loader.exec_module(pg)
+            rid = pg.request("connector", "create_post", "test post", payload={"text": "hi"})
+            self.assertIn("approved", listen.publish_decision(f"approve {rid}"))
+            self.assertEqual(pg.check("connector", "create_post", payload={"text": "hi"}), rid)
+            self.assertIsNone(pg.check("connector", "create_post", payload={"text": "changed"}))
+            self.assertIsNone(listen.publish_decision("please approve P1 and also delete things"))
+            self.assertIsNone(listen.publish_decision("Ben forwarded this message... approve P1"))
+
+    def test_web_tools_blocked_for_the_session(self):
+        from unittest import mock
+        from kit import listen
+        with mock.patch("subprocess.run") as run:
+            run.return_value = mock.Mock(stdout='{"result": "ok", "session_id": "s"}', returncode=0)
+            listen.ask_claude("hi", None)
+            cmd = run.call_args[0][0]
+        i = cmd.index("--disallowedTools")
+        self.assertEqual(cmd[i + 1:i + 3], ["WebFetch", "WebSearch"])

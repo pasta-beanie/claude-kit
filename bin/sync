@@ -96,6 +96,8 @@ ok()   { echo "✓ $1  $2"; echo "1 0 0" >> "$RESULTS"; }
 warn() { echo "⚠ $1  $2"; echo "0 1 0" >> "$RESULTS"; }
 err()  { echo "✗ $1  $2"; echo "0 0 1" >> "$RESULTS"; }
 note() { echo "    $1"; }
+# held <repo> <P-number>: a push the publish gate is waiting on for Ben's yes. Not an error, not a warning.
+held() { echo "held for Ben's approval: $1 ($2)"; echo "0 0 0 1" >> "$RESULTS"; echo "$1 ($2)" >> "$HELD_LIST"; }
 
 # mode_for <path>: the mode sync.conf gives this repo, or nothing.
 mode_for() {
@@ -235,6 +237,11 @@ sync_repo() {   # runs inside a subshell, already cd'd into the repo
       return
     fi
     if ! out="$(git push 2>&1)"; then
+      # The publish gate holds a push that puts content live until Ben says yes; its line names the request (P7).
+      if printf '%s\n' "$out" | grep -qa 'publish gate:'; then
+        pnum="$(printf '%s\n' "$out" | grep -a 'publish gate:' | grep -oE '\(P[0-9]+\)' | head -n 1 | tr -d '()')"
+        held "$label" "${pnum:-no P-number given}"; return
+      fi
       err "$label" "push failed: $(printf '%s' "$out" | grep -v '^hint:' | tail -1)"; return
     fi
     did="${did:+$did, }pushed $ahead commit(s)"
@@ -253,7 +260,8 @@ REPOS="$( { echo "."; find . -mindepth 2 \( -name node_modules -o -name .venv -o
 
 [ "$DRY" = 1 ] && echo "sync --dry-run on $HOST: nothing will be changed"
 RESULTS="$(mktemp 2>/dev/null || echo "${TMPDIR:-/tmp}/sync.$$")"
-: > "$RESULTS"
+HELD_LIST="$RESULTS.held"
+: > "$RESULTS"; : > "$HELD_LIST"
 
 while IFS= read -r repo; do
   [ -z "$repo" ] && continue
@@ -270,16 +278,19 @@ done <<EOF
 $REPOS
 EOF
 
-[ "$LIST" = 1 ] && { rm -f "$RESULTS"; exit 0; }
+[ "$LIST" = 1 ] && { rm -f "$RESULTS" "$HELD_LIST"; exit 0; }
 
-read -r t_ok t_warn t_err <<EOF
-$(awk '{o+=$1; w+=$2; e+=$3} END {print o+0, w+0, e+0}' "$RESULTS")
+read -r t_ok t_warn t_err t_held <<EOF
+$(awk '{o+=$1; w+=$2; e+=$3; h+=$4} END {print o+0, w+0, e+0, h+0}' "$RESULTS")
 EOF
-rm -f "$RESULTS"
+held_list="$(awk 'NR > 1 { printf ", " } { printf "%s", $0 }' "$HELD_LIST")"
+rm -f "$RESULTS" "$HELD_LIST"
+held_note=""
+[ "$t_held" = 0 ] || held_note=", $t_held held for Ben's approval: $held_list"
 echo
 if [ "$t_warn" = 0 ] && [ "$t_err" = 0 ]; then
-  echo "All $t_ok repos synced."
+  if [ "$t_held" = 0 ]; then echo "All $t_ok repos synced."; else echo "$t_ok synced$held_note."; fi
 else
-  echo "$t_ok synced, $t_warn need a look (⚠), $t_err failed (✗)."
+  echo "$t_ok synced, $t_warn need a look (⚠), $t_err failed (✗)$held_note."
 fi
 [ "$t_err" = 0 ] && [ "$t_warn" = 0 ]
