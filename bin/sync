@@ -196,7 +196,9 @@ sync_repo() {   # runs inside a subshell, already cd'd into the repo
   #    either works cleanly or changes nothing.
   local before; before="$(git rev-parse HEAD)"
   if [ -z "$(git status --porcelain)" ]; then
-    if ! out="$(git pull --rebase --autostash 2>&1)"; then
+    # fetch, then rebase onto the upstream by name: `git pull` reads FETCH_HEAD, and two syncs fetching the same
+    # repo at once can leave it listing the branch twice ("Cannot rebase onto multiple branches", 16 Dec 2026).
+    if ! out="$(git fetch -q 2>&1 && git rebase --autostash -q '@{u}' 2>&1)"; then
       if mid_operation; then
         files="$(git diff --name-only --diff-filter=U)"
         if ! git rebase --abort >/dev/null 2>&1; then
@@ -213,7 +215,7 @@ sync_repo() {   # runs inside a subshell, already cd'd into the repo
       return
     fi
   else
-    if ! out="$(git pull --ff-only 2>&1)"; then
+    if ! out="$(git fetch -q 2>&1 && git merge --ff-only -q '@{u}' 2>&1)"; then
       warn "$label" "couldn't pull: your uncommitted changes (or unpushed commits) clash with what's on GitHub. Nothing was changed."
       note "commit your changes in this repo, then run sync again"
       return

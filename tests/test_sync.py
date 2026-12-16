@@ -45,6 +45,24 @@ class Workspace(unittest.TestCase):
         code, out = self.sync()
         self.assertEqual((code, self.unpushed(), git(self.ws, "status", "--porcelain")), (0, 0, ""), out)
 
+    def test_a_branch_listed_twice_in_fetch_head_still_pulls(self):
+        """16 Dec 2026: two syncs fetching one repo at once left FETCH_HEAD naming main twice, and `git pull`
+        then failed with 'Cannot rebase onto multiple branches' in six repos."""
+        other = self.tmp / "other"
+        subprocess.run(["git", "clone", "-q", str(self.tmp / "remote.git"), str(other)], check=True)
+        git(other, "config", "user.email", "t@t")
+        git(other, "config", "user.name", "t")
+        (other / "from-elsewhere.txt").write_text("hi\n")
+        git(other, "add", "-A")
+        git(other, "commit", "-q", "-m", "elsewhere")
+        git(other, "push", "-q")
+        git(self.ws, "fetch", "-q")
+        fh = self.ws / ".git" / "FETCH_HEAD"
+        fh.write_text(fh.read_text() * 2)
+        code, out = self.sync()
+        self.assertEqual(code, 0, out)
+        self.assertTrue((self.ws / "from-elsewhere.txt").exists(), out)
+
     def test_refuses_to_commit_each_secret(self):
         for name, text in ((".dev.vars", "API_SECRET=plainvalue123\n"), ("bot.ts", f'const T = "{FAKE_TELEGRAM}";\n'),
                            ("run.sh", f"export GATEWAY_TOKEN={FAKE_SERVICE}\n"), ("brain-search-token", FAKE_SERVICE + "\n")):
