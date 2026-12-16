@@ -26,6 +26,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from kit import drop
 from kit.tell import CONFIG, config
 
 HOME = Path.home()
@@ -172,10 +173,21 @@ def handle(token: str, chat: int, text: str, state: dict) -> None:
         say(token, chat, "Fresh conversation. What's next?")
         return
     if text.strip().lower() == "/start":
-        say(token, chat, "I'm listening. Text me anything and Claude on your Mac will do it. /new starts a fresh conversation.")
+        say(token, chat, "I'm listening. Text me anything and Claude on your Mac will do it. A link, or a text starting idea:, goes in the drop box instead. /new starts a fresh conversation.")
         return
     if not text.strip():
         say(token, chat, "I can only read text for now.")
+        return
+    if drop.is_drop(text):  # links and ideas go in the drop box: a quick "got it", Haiku files them after
+        try:
+            item = drop.parse(text, source="telegram")
+        except ValueError:
+            say(token, chat, "That drop was empty. Send a link, or idea: and your idea.")
+            return
+        waiting = drop.add(item)
+        drop.kick()
+        log(f"drop queued ({item['kind']})")
+        say(token, chat, f"Got it ({item['kind']}). {waiting} in the drop box; I'll message you when it's filed.")
         return
     session = state.get("session") if time.time() - state.get("last", 0) < SAME_TALK else None
     log(f"message from Ben ({len(text)} chars, {'resume' if session else 'new session'})")
@@ -253,7 +265,11 @@ def main(argv: list[str]) -> int:
             return 1
         PLIST.write_text(plist())
         launchctl("bootout", f"{domain}/{LABEL}")
-        if launchctl("bootstrap", domain, str(PLIST)) != 0:
+        for _ in range(5):  # bootout finishes in the background: a restart right after it can be refused
+            if launchctl("bootstrap", domain, str(PLIST)) == 0:
+                break
+            time.sleep(1)
+        else:
             print("listen: launchd refused the job", file=sys.stderr)
             return 1
         print("listen: on. Text the bot from your phone; `listen off` stops it.")

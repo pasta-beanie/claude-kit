@@ -2,7 +2,7 @@
 
 A light set of commands that help Claude work on this Mac without wearing it out: hear and see media, check the machine and the Pi, keep track of every repo, stop secrets before a push, say when a long job ends, move big folders to another drive safely, proofread posts, talk OSC, set platform loudness, and sum up the day. All sixteen are on the PATH (linked into `~/.local/bin`), so they work from any folder.
 
-None of them delete, stop, commit or deploy anything. They read and report; what to do about it stays Ben's call. (Exceptions: `ding` runs the command you hand it; `offload` copies, `loud` and `proof --fix-dashes` write new files next to the original, and `osc send` sends what you tell it, and `tell` sends Ben a Telegram message. `listen` is the one that acts: it hands Ben's own Telegram texts to Claude.)
+None of them delete, stop, commit or deploy anything. They read and report; what to do about it stays Ben's call. (Exceptions: `ding` runs the command you hand it; `offload` copies, `loud` and `proof --fix-dashes` write new files next to the original, and `osc send` sends what you tell it, and `tell` sends Ben a Telegram message. `listen` is the one that acts: it hands Ben's own Telegram texts to Claude. `drop` queues a link or idea and has Haiku file it in the brain.)
 
 | Command | What it's for |
 |---|---|
@@ -22,6 +22,7 @@ None of them delete, stop, commit or deploy anything. They read and report; what
 | `nudge` | Get a message to a busy session after its next tool step instead of when its turn ends (`nudge <id> "..."`; `nudge --list`) |
 | `call` | A proper voice call with Ben: `call agenda "topic"` writes a call sheet (agenda from cortex and the job board), `call ask "topic"` (Claude's talking points on stdin, required) also sends him a voice note asking for a 5-minute call, points as the caption, `call last` finds the sheet to write up. Sheets live in the private workspace. Tests: `tests.test_call` |
 | `listen` | Ben texts the bot, Claude on the Mac does it and replies (his chat only; `listen on`/`off`/`status`) |
+| `drop` | One drop box for videos, articles and ideas: send the bot a link or `idea: ...` (or run `drop "..."` on the Mac); Haiku summarises it into the brain, real ideas become factory job ideas, and the bot says when it's filed (`drop list`, `drop retry`) |
 | `wrapup` | End-of-session checklist: uncommitted and unpushed work, guard, what's still running, disk |
 | `wrapup-hook` | Runs `wrapup --sync` by itself when a Claude Code session ends (even one deleted from the sidebar). `wrapup-hook install` once; `wrapup-hook last` / `log` to check |
 | `offload` | Copy a big folder to another drive, verify every file by SHA-256, then print (never run) the command to remove the original |
