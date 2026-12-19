@@ -52,6 +52,15 @@ class Slim(unittest.TestCase):
         self.slim.count_uses(load, 0)
         self.assertEqual(load.items["connector:Trials"]["uses"], 1)
 
+    def test_connector_without_an_instructions_block_is_counted(self):
+        listing = {"type": "skill_listing", "isInitial": True, "content": "- big-one: " + "x" * 200}
+        tools = {"type": "deferred_tools_delta", "addedNames": ["mcp__def-456__search"]}
+        use = {"message": {"content": [{"type": "tool_use", "name": "mcp__def-456__search", "input": {}}]}}
+        write(self.tmp / "p/proj/s3.jsonl", [{"attachment": listing}, {"attachment": tools}, use])
+        load = self.slim.startup_load(self.tmp / "p/proj/s3.jsonl")
+        self.slim.count_uses(load, 0)
+        self.assertEqual(load.items["connector:def-456"]["uses"], 1)
+
     def test_off_and_on_are_reversible(self):
         self.assertEqual(self.slim.switch("skill:big-one", on=False), 0)
         self.assertFalse((self.tmp / "skills/big-one").exists())

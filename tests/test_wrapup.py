@@ -210,6 +210,33 @@ class WorkspaceEdges(unittest.TestCase):
         self.assertNotIn("has no upstream, so its commits are not on GitHub", out.getvalue())
         self.assertIn("ok  no upstream to compare with", out.getvalue())
 
+    def run_wrapup(self, path):
+        with in_workspace(self.ws), mock.patch("kit.wrapup.brain_inbox", return_value=""), \
+                mock.patch("kit.checkup.listening", return_value=[]), mock.patch("kit.checkup.processes", return_value=[]), \
+                redirect_stdout(io.StringIO()) as out:
+            wrapup.main([str(path)])
+        return out.getvalue()
+
+    def test_a_repo_outside_the_workspace_gets_the_same_checks(self):
+        repo = self.tmp / "outside"
+        repo.mkdir()
+        git(repo, "init", "-q", "-b", "main")
+        commit(repo, "a.txt")
+        (repo / "a.txt").write_text("changed\n")
+        (repo / "b.txt").write_text("new\n")
+        self.ws.mkdir()
+        text = self.run_wrapup(repo)
+        self.assertNotIn("All tidy.", text)
+        self.assertIn("!!  1 uncommitted change(s)", text)
+        self.assertIn("!!  1 untracked file(s)", text)
+
+    def test_a_path_that_is_not_a_repo_is_not_called_tidy(self):
+        self.ws.mkdir()
+        text = self.run_wrapup(self.tmp / "typo")
+        self.assertNotIn("All tidy.", text)
+        self.assertIn("!!  ", text)
+        self.assertIn("is not a git repo", text)
+
     def test_a_listener_in_a_sibling_folder_is_not_the_workspace(self):
         sibling = self.tmp / "ws-old" / "app"
         sibling.mkdir(parents=True)

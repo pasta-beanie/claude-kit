@@ -121,6 +121,8 @@ def startup_load(transcript: Path) -> Load | None:
                     label = servers.get(name, name)
                     key = f"plugin:{p}" if p else f"connector:{label}"
                     load.add(key, f"{p} plugin" if p else f"{label} connector", "plugin" if p else "connector", n + "\n")
+                    if not p:  # a server with no instructions block is matched to its tool calls through this key
+                        load.items[key].setdefault("keys", set()).add(skey)
             for s in a.get("needsAuthMcpServers") or []:
                 p = _plugin_of(s)
                 if p:

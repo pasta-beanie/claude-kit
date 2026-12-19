@@ -17,7 +17,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .common import SKIP_DIRS, WORKSPACE, run
+from .common import SKIP_DIRS, WORKSPACE, inside_workspace, run
 
 
 def _already_upstream(g: list[str], b: str) -> bool:
@@ -60,7 +60,8 @@ def find_repos(root: Path = WORKSPACE) -> list[Path]:
 
 def state(repo: Path, remote: bool = False) -> dict:
     g = ["git", "-C", str(repo)]
-    s = {"path": str(repo.relative_to(WORKSPACE)) if repo != WORKSPACE else ".", "issues": []}
+    label = repo.relative_to(WORKSPACE) if inside_workspace(repo) else repo   # outside: the full path
+    s = {"path": str(label), "issues": []}
     head = run(g + ["rev-parse", "--abbrev-ref", "HEAD"]).strip()
     s["branch"] = head or "(no commits)"
     if not run(g + ["rev-parse", "--verify", "-q", "HEAD"]).strip():

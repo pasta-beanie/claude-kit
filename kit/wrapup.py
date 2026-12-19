@@ -68,32 +68,31 @@ def main(argv=None) -> int:
     top = run(["git", "-C", a.path, "rev-parse", "--show-toplevel"]).strip()
     if top:
         repo = Path(top)
-        s = repos.state(repo) if WORKSPACE in repo.parents or repo == WORKSPACE else None
-        L.append(f"Repo: {repo.name} ({s['branch'] if s else '?'})")
-        if s:
-            line(not s["changed"], f"{s['changed']} uncommitted change(s)" if s["changed"] else "nothing uncommitted")
-            line(not s["untracked"], f"{s['untracked']} untracked file(s): commit, ignore, or leave on purpose"
-                 if s["untracked"] else "no untracked files")
-            if s.get("ahead"):
-                line(False, f"{s['ahead']} commit(s) not pushed")
-            elif s["remote"]:
-                if "ahead" in s:
-                    line(True, "everything committed is pushed")
-                elif any(i.endswith("has no upstream") for i in s["issues"]) and off_github(repo):
-                    line(False, f"branch {s['branch']} has no upstream, so its commits are not on GitHub "
-                                f"(git push -u origin {s['branch']})")
-                else:
-                    line(True, "no upstream to compare with")
+        s = repos.state(repo)
+        L.append(f"Repo: {repo.name} ({s['branch']})")
+        line(not s["changed"], f"{s['changed']} uncommitted change(s)" if s["changed"] else "nothing uncommitted")
+        line(not s["untracked"], f"{s['untracked']} untracked file(s): commit, ignore, or leave on purpose"
+             if s["untracked"] else "no untracked files")
+        if s.get("ahead"):
+            line(False, f"{s['ahead']} commit(s) not pushed")
+        elif s["remote"]:
+            if "ahead" in s:
+                line(True, "everything committed is pushed")
+            elif any(i.endswith("has no upstream") for i in s["issues"]) and off_github(repo):
+                line(False, f"branch {s['branch']} has no upstream, so its commits are not on GitHub "
+                            f"(git push -u origin {s['branch']})")
             else:
-                line(False, "no remote")
-            for b, n in s["stranded"].items():
-                line(False, f"branch {b} has {n} commit(s) not on GitHub (git push -u origin {b})")
+                line(True, "no upstream to compare with")
+        else:
+            line(False, "no remote")
+        for b, n in s["stranded"].items():
+            line(False, f"branch {b} has {n} commit(s) not on GitHub (git push -u origin {b})")
         stop, look, what, vis, n = guard.check(repo, False)
         if n:
             line(not stop, f"guard: {len(stop)} thing(s) that must not be pushed" if stop else
                  f"guard: nothing secret or oversized in {n} outgoing file(s)" + (f" ({len(look)} to look at)" if look else ""))
     else:
-        L.append(f"{a.path} is not a git repo")
+        line(False, f"{a.path} is not a git repo")
 
     procs = checkup.processes()
     ws = checkup.workspace_procs(procs)
