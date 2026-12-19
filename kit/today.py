@@ -23,7 +23,7 @@ BARS = " ▁▂▃▄▅▆▇█"
 
 
 def commits(repo, since: str) -> list[dict]:
-    out = run(["git", "-C", str(repo), "log", "--all", f"--since={since}", "--no-merges",
+    out = run(["git", "-C", str(repo), "log", "--exclude=refs/stash", "--all", f"--since={since}", "--no-merges",
                "--format=@@%h%x09%cd%x09%s", "--date=format:%Y-%m-%d %H:%M", "--shortstat"])
     rows, cur = [], None
     for line in out.splitlines():

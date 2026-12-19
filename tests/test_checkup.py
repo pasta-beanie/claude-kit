@@ -1,4 +1,5 @@
 import os
+import subprocess
 import tempfile
 import time
 import unittest
@@ -44,6 +45,19 @@ class Worktrees(unittest.TestCase):
         self.assertTrue(checkup._names_folder(ws, "/usr/bin/env sh -c cd /Users/ben/Documents/claude;python3 srv.py"))
         self.assertFalse(checkup._names_folder(ws, "node /Users/ben/Documents/claude-old/server.js"))
         self.assertFalse(checkup._names_folder(ws, "vim /Users/ben/Documents/claude.md"))
+
+
+class Listening(unittest.TestCase):
+    def test_the_folders_of_all_listeners_come_from_one_lsof_call(self):
+        listen = "p101\ncnode\nn*:3000\np202\ncpython\nn*:8000\nn*:8001\n"
+        cwd = subprocess.CompletedProcess([], 1, stdout="p101\nfcwd\nn/Users/ben/proj\np202\nfcwd\nn/tmp/other\n")
+        with mock.patch.object(checkup, "run", return_value=listen) as run, \
+                mock.patch.object(checkup.subprocess, "run", return_value=cwd) as lsof:
+            rows = checkup.listening({})
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(lsof.call_count, 1)
+        self.assertEqual(sorted((r["port"], r["cwd"]) for r in rows),
+                         [(3000, "/Users/ben/proj"), (8000, "/tmp/other"), (8001, "/tmp/other")])
 
 
 if __name__ == "__main__":

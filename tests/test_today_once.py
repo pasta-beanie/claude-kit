@@ -30,6 +30,18 @@ class CommitDay(unittest.TestCase):
             rows = commits(d, "1 day ago")
         self.assertEqual(rows[0]["when"][:10], dt.date.today().isoformat(), rows)
 
+    def test_a_stash_entry_is_not_a_commit_done_today(self):
+        with tempfile.TemporaryDirectory() as d:
+            ident = ["-c", "user.name=t", "-c", "user.email=t@t"]
+            subprocess.run(["git", "init", "-q", d], check=True)
+            (Path(d) / "a.txt").write_text("a")
+            subprocess.run(["git", "-C", d, "add", "-A"], check=True)
+            subprocess.run(["git", "-C", d, *ident, "commit", "-q", "-m", "Fix the parser"], check=True)
+            (Path(d) / "a.txt").write_text("b")
+            subprocess.run(["git", "-C", d, *ident, "stash", "-q"], check=True)   # leaves a stash entry in refs/stash
+            rows = commits(d, "1 day ago")
+        self.assertEqual([r["subject"] for r in rows], ["Fix the parser"], rows)
+
 
 if __name__ == "__main__":
     unittest.main()

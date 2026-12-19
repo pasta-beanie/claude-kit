@@ -60,6 +60,15 @@ class Staged(unittest.TestCase):
         stop, *_ = check(repo, False, staged=True)
         self.assertTrue(any("GitHub token" in s for s in stop))
 
+    def test_a_normal_repo_is_read_in_batches_not_one_git_call_per_file(self):
+        """blob_size and blob_text (one git call per file each) are only the fallback for paths the batch cannot answer."""
+        from unittest import mock
+        repo = repo_with({f"n{i}.txt": f"note {i}\n" for i in range(5)} | {"leak.py": f'x = "{FAKE}"\n'})
+        with mock.patch.object(guard, "blob_size", side_effect=AssertionError("per-file size call")), \
+                mock.patch.object(guard, "blob_text", side_effect=AssertionError("per-file text call")):
+            stop, *_ = check(repo, False, staged=True)
+        self.assertTrue(any("GitHub token" in s for s in stop), stop)
+
 
 class NoSecretsShipped(unittest.TestCase):
     """The audit's test (14 Dec 2026): a .dev.vars with an unquoted secret and a file with a Telegram-shaped

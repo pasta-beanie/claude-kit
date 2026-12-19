@@ -17,9 +17,13 @@ tree: run it after `git add` / `git commit` and before `git push`.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
+import os
 import re
+import subprocess
 import sys
+import threading
 from pathlib import Path
 
 from .common import human, run
@@ -150,12 +154,78 @@ def blob_text(repo: Path, spec: str) -> str | None:
     return r.stdout.decode(errors="ignore")
 
 
+BATCH_SIZE = re.compile(rb"[0-9a-f]{40,64} blob (\d+)")          # cat-file --batch-check: one line per blob
+BATCH_BLOB = re.compile(rb"[0-9a-f]{40,64} blob (\d+)\n")        # cat-file --batch: the header before a blob's bytes
+
+
+def batch_sizes(repo: Path, files: dict[str, str]) -> dict[str, int]:
+    """blob_size for every path, from one git cat-file --batch-check. A path it cannot answer as a blob (a newline
+    in its name, a missing object, a tree) gets blob_size as before."""
+    ok = {f: s for f, s in files.items() if "\n" not in s}
+    try:
+        r = subprocess.run(["git", "-C", str(repo), "cat-file", "--batch-check", "-z"], capture_output=True,
+                           input=b"".join(os.fsencode(s) + b"\0" for s in ok.values()))
+        lines = r.stdout.split(b"\n") if r.returncode == 0 else []
+    except OSError:
+        lines = []
+    if len(lines) != len(ok) + 1:            # one reply line per path, and a last empty piece
+        lines = []
+    sizes = {f: int(m.group(1)) for f, line in zip(ok, lines) if (m := BATCH_SIZE.fullmatch(line))}
+    return {f: sizes[f] if f in sizes else blob_size(repo, s) for f, s in files.items()}
+
+
+def _feed(pipe, specs: list[str]) -> None:
+    """Write the specs to a cat-file --batch -z stream on its own thread, so reading the replies never waits on it."""
+    with contextlib.suppress(OSError):       # git stopped reading: the reads below see that
+        for s in specs:
+            pipe.write(os.fsencode(s) + b"\0")
+    with contextlib.suppress(OSError):
+        pipe.close()
+
+
+def _read_blob(out) -> bytes | None:
+    """The next blob from a cat-file --batch stream, or None if the stream does not give one cleanly."""
+    m = BATCH_BLOB.fullmatch(out.readline())
+    if not m:
+        return None
+    size = int(m.group(1))
+    data = out.read(size)
+    return data if len(data) == size and out.read(1) == b"\n" else None
+
+
+def blob_texts(repo: Path, files: list[tuple[str, str]]):
+    """(path, blob_text) for each path in order. The blobs come through one git cat-file --batch stream, one at a time,
+    so only one is held in memory. A path it cannot answer cleanly gets blob_text as before, from then on."""
+    ok = [spec for _, spec in files if "\n" not in spec]
+    proc = subprocess.Popen(["git", "-C", str(repo), "cat-file", "--batch", "-z"], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    threading.Thread(target=_feed, args=(proc.stdin, ok), daemon=True).start()
+    try:
+        clean = True
+        for f, spec in files:
+            data = None
+            if clean and "\n" not in spec:
+                data = _read_blob(proc.stdout)
+                clean = data is not None
+            if data is None:
+                yield f, blob_text(repo, spec)
+            else:
+                yield f, None if b"\0" in data[:8000] else data.decode(errors="ignore")
+    finally:
+        proc.kill()
+        proc.stdout.close()
+        proc.wait()
+
+
 def check(repo: Path, everything: bool, staged: bool = False) -> tuple[list[str], list[str], str, str, int]:
     files, what = outgoing(repo, everything, staged)
     vis = "not checked" if staged else visibility(repo)
     stop, look = [], []
+    sizes = batch_sizes(repo, files)
+    # the blobs read for their text: the ones below that are not too big and not media, in the same order
+    texts = blob_texts(repo, [(f, files[f]) for f in sorted(files) if sizes[f] <= BIG_STOP and Path(f).suffix.lower() not in MEDIA])
     for f, spec in sorted(files.items()):
-        size = blob_size(repo, spec)
+        size = sizes[f]
         if SECRET_FILES.search(f) and not SECRET_OK.search(f):
             stop.append(f"{f}: a secrets file by its name")
         if size > BIG_STOP:
@@ -168,7 +238,7 @@ def check(repo: Path, everything: bool, staged: bool = False) -> tuple[list[str]
             look.append(f"{f}: belongs in .gitignore")
         if size > BIG_STOP or Path(f).suffix.lower() in MEDIA:
             continue
-        text = blob_text(repo, spec)
+        _, text = next(texts)
         if not text:
             continue
         for n, line in enumerate(text.splitlines(), 1):

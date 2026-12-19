@@ -160,12 +160,23 @@ def processes() -> list[dict]:
     return rows
 
 
-def cwd_of(pid: int) -> str | None:
-    out = run(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"])
+def cwds_of(pids: list[int]) -> dict[int, str]:
+    """The working folder of each pid, from one lsof call. lsof exits 1 when one pid cannot be read, so its exit
+    status is ignored: the pids it could read still come back, and the others get no folder."""
+    if not pids:
+        return {}
+    try:
+        out = subprocess.run(["lsof", "-a", "-d", "cwd", "-Fpn", "-p", ",".join(map(str, pids))], capture_output=True,
+                             text=True, timeout=20).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    cwds, pid = {}, None
     for line in out.splitlines():
-        if line.startswith("n"):
-            return line[1:]
-    return None
+        if line.startswith("p"):
+            pid = int(line[1:])
+        elif line.startswith("n") and pid is not None:
+            cwds.setdefault(pid, line[1:])
+    return cwds
 
 
 def listening(procs: dict[int, dict]) -> list[dict]:
@@ -190,7 +201,10 @@ def listening(procs: dict[int, dict]) -> list[dict]:
                 continue
             seen.add((pid, port))
             rows.append({"port": int(port) if port.isdigit() else port, "pid": pid, "command": cmd,
-                         "cwd": cwd_of(pid), "running": procs.get(pid, {}).get("running")})
+                         "cwd": None, "running": procs.get(pid, {}).get("running")})
+    cwds = cwds_of(sorted({r["pid"] for r in rows}))
+    for r in rows:
+        r["cwd"] = cwds.get(r["pid"])
     return sorted(rows, key=lambda r: (r["port"] if isinstance(r["port"], int) else 1 << 20))
 
 
