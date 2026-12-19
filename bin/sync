@@ -11,7 +11,7 @@
 # A repo found on disk but not listed is reported and left alone.
 #
 # Usage: sync            sync everything
-#        sync --dry-run  show what each repo would do, change nothing
+#        sync --dry-run  show what each repo would do; fetches from GitHub, commits and pushes nothing
 #        sync --list     show each repo and its mode
 
 ROOT="${SYNC_ROOT:-$HOME/Documents/claude}"
@@ -21,7 +21,7 @@ for a in "$@"; do
   case "$a" in
     --dry-run|-n) DRY=1 ;;
     --list|-l) LIST=1 ;;
-    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "sync: unknown option $a (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -257,7 +257,7 @@ sync_repo() {   # runs inside a subshell, already cd'd into the repo
 # --- Find every repo: the workspace itself, plus every .git below it. ---
 REPOS="$( { echo "."; find . -mindepth 2 \( -name node_modules -o -name .venv -o -name venv -o -name site-packages \) -prune -o -name .git -print -prune 2>/dev/null | sed 's|^\./||; s|/\.git$||' | sort; } )"
 
-[ "$DRY" = 1 ] && echo "sync --dry-run on $HOST: nothing will be changed"
+[ "$DRY" = 1 ] && echo "sync --dry-run on $HOST: nothing will be committed or pushed"
 RESULTS="$(mktemp 2>/dev/null || echo "${TMPDIR:-/tmp}/sync.$$")"
 HELD_LIST="$RESULTS.held"
 : > "$RESULTS"; : > "$HELD_LIST"

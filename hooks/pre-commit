@@ -2,5 +2,10 @@
 # claude-kit secret scan on every commit (guard --staged: keys, tokens, secret files, >10 MB).
 # Installed by hooks/install.sh. Skip once, knowingly: git commit --no-verify
 G="$HOME/.local/bin/guard"
-[ -x "$G" ] || { echo "pre-commit: guard not installed (run tools/claude-kit/install.sh); skipping secret scan" >&2; exit 0; }
+if [ ! -x "$G" ]; then  # not linked: use the kit's own copy, next to this hook or in the workspace
+  KIT="$(cd "$(dirname "$(readlink -f "$0")")/.." 2>/dev/null && pwd)"
+  G="$KIT/bin/guard"
+  [ -x "$G" ] || G="$HOME/Documents/claude/tools/claude-kit/bin/guard"
+fi
+[ -x "$G" ] || { echo "pre-commit: guard not found (run tools/claude-kit/install.sh). NO SECRET SCAN RAN on this commit." >&2; exit 0; }
 exec "$G" --staged

@@ -218,12 +218,29 @@ def workspace_procs(procs: list[dict]) -> list[dict]:
     return out
 
 
+SKIP_DIRS = {"node_modules", ".venv", "venv", "__pycache__", "build", "dist", ".mypy_cache", ".pytest_cache"}
+
+
+def newest_mtime(top: Path) -> float:
+    """Newest change under a folder: a folder's own mtime only moves when its direct entries change.
+    Generated folders (dependencies, virtualenvs, build output) are not walked: they are big and not work."""
+    newest = top.stat().st_mtime
+    for root, dirs, files in os.walk(top):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        for name in dirs + files:
+            try:
+                newest = max(newest, os.lstat(os.path.join(root, name)).st_mtime)
+            except OSError:
+                pass
+    return newest
+
+
 def worktrees() -> list[dict]:
     out = []
     for wt in WORKSPACE.glob("**/.claude/worktrees/*"):
         if "_archive" in wt.parts or not wt.is_dir():
             continue
-        age_days = (time.time() - wt.stat().st_mtime) / 86400
+        age_days = (time.time() - newest_mtime(wt)) / 86400
         out.append({"path": str(wt.relative_to(WORKSPACE)), "age_days": age_days})
     return sorted(out, key=lambda r: -r["age_days"])
 

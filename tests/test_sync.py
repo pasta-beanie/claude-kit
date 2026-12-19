@@ -155,6 +155,14 @@ exec "$REAL_GIT" "$@"
 """
 
 
+class Help(unittest.TestCase):
+    def test_help_prints_the_usage_block_and_no_code(self):
+        r = subprocess.run(["bash", str(SYNC), "--help"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("sync --dry-run", r.stdout)
+        self.assertNotIn("ROOT=", r.stdout)
+
+
 class PublishGate(unittest.TestCase):
     """A push the publish gate holds is reported as held, not as a failure; the other repos still sync."""
 

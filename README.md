@@ -1,6 +1,6 @@
 # claude-kit
 
-A light set of commands that help Claude work on this Mac without wearing it out: hear and see media, check the machine and the Pi, keep track of every repo, stop secrets before a push, say when a long job ends, move big folders to another drive safely, proofread posts, talk OSC, set platform loudness, and sum up the day. All sixteen are on the PATH (linked into `~/.local/bin`), so they work from any folder.
+A light set of commands that help Claude work on this Mac without wearing it out: hear and see media, check the machine and the Pi, keep track of every repo, stop secrets before a push, say when a long job ends, move big folders to another drive safely, proofread posts, talk OSC, set platform loudness, and sum up the day. Every launcher in `bin/` is on the PATH (linked into `~/.local/bin`), so they work from any folder.
 
 None of them delete, stop, commit or deploy anything. They read and report; what to do about it stays Ben's call. (Exceptions: `ding` runs the command you hand it; `offload` copies, `loud` and `proof --fix-dashes` write new files next to the original, and `osc send` sends what you tell it, and `tell` sends Ben a Telegram message. `listen` is the one that acts: it hands Ben's own Telegram texts to Claude. `drop` queues a link or idea and has Haiku file it in the brain.)
 
@@ -238,7 +238,7 @@ Makes the kit's `.venv` (numpy, scipy, matplotlib, pinned to sonic-bin's version
 
 ```bash
 sync             # sync the workspace and every repo inside it
-sync --dry-run   # show what would happen, change nothing
+sync --dry-run   # show what would happen; fetches from GitHub, commits and pushes nothing
 sync --list      # each repo and its mode
 ```
 

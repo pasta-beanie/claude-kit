@@ -15,6 +15,7 @@ What Ben typed and what Claude replied stay out unless --text is given: other ag
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import os
 import subprocess
@@ -49,10 +50,21 @@ def parse(lines, since: float) -> list[dict]:
     return rows
 
 
+def day_names(since: float, now: float) -> list[str]:
+    """The pet file names for every local day from the day of `since` to the day of `now`, oldest first."""
+    day = datetime.date.fromtimestamp(since)
+    last = datetime.date.fromtimestamp(now)
+    names = []
+    while day <= last:
+        names.append(day.isoformat() + ".jsonl")
+        day += datetime.timedelta(days=1)
+    return names
+
+
 def read_pc(since: float, now: float | None = None) -> list[dict] | None:
     """The PC's pet events from `since` on, or None when the PC can't be reached."""
     now = now or time.time()
-    days = sorted({day_file(since).name, day_file(now).name})
+    days = day_names(since, now)
     out = pc(" & ".join(f'type "%USERPROFILE%\\.claude\\pet\\{d}" 2>nul' for d in days) + " & echo __up__")
     if "__up__" not in out:
         return None
@@ -65,10 +77,11 @@ def day_file(t: float | None = None) -> Path:
 
 
 def read(since: float, now: float | None = None) -> list[dict]:
-    """Every pet event from `since` on, oldest first, across today's and yesterday's files."""
+    """Every pet event from `since` on, oldest first, across every day file in the window."""
     now = now or time.time()
     lines = []
-    for f in sorted({day_file(since), day_file(now - 86400), day_file(now)}):
+    for name in day_names(since, now):
+        f = PET_DIR / name
         try:
             lines += f.read_text(errors="replace").splitlines()
         except OSError:

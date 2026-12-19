@@ -133,16 +133,35 @@ def say(token: str, chat: int, text: str) -> None:
     log(f"replied ({len(text)} chars)")
 
 
-def load_state() -> dict:
+def load_state() -> dict | None:
+    """The saved state: {} on first start, None if the file is damaged (it is moved aside, never trusted)."""
     try:
-        return json.loads(STATE.read_text())
-    except (OSError, ValueError):
+        s = json.loads(STATE.read_text())
+        if isinstance(s, dict):
+            return s
+        raise ValueError("not an object")
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError):
+        try:
+            STATE.replace(STATE.with_name(f"listen-state.damaged-{int(time.time())}.json"))
+        except OSError:
+            pass
+        return None
+
+
+def skip_to_newest(token: str) -> dict:
+    """After a damaged state: move past every update Telegram still holds, so none of the old texts run again."""
+    res = api(token, "getUpdates", {"offset": -1})
+    ids = [u.get("update_id", -1) for u in res.get("result") or []]
+    return {"offset": max(ids) + 1} if ids else {}
 
 
 def save_state(s: dict) -> None:
     DIR.mkdir(parents=True, exist_ok=True)
-    STATE.write_text(json.dumps(s))
+    tmp = STATE.with_name(STATE.name + ".tmp")
+    tmp.write_text(json.dumps(s))
+    os.replace(tmp, STATE)
 
 
 def ask_claude(text: str, session: str | None) -> tuple[str, str | None]:
@@ -242,6 +261,14 @@ def run() -> int:
         return 1
     token, chat = cfg
     state = load_state()
+    while state is None:  # damaged state, kept aside: start from the newest update, acting on none of the old ones
+        try:
+            state = skip_to_newest(token)
+            save_state(state)
+            log("listen state was damaged; kept aside, skipped the old updates")
+        except Exception as e:
+            log(f"skip failed ({type(e).__name__}), retrying in 15 s")
+            time.sleep(15)
     log("listening")
     while True:
         try:

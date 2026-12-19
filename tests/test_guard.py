@@ -8,6 +8,8 @@ from pathlib import Path
 from kit import guard
 from kit.guard import check
 
+HOOK = Path(__file__).resolve().parent.parent / "hooks" / "pre-commit"
+
 URLSAFE = string.ascii_letters + string.digits + "-_"
 # Every fake is built at run time, so no line of this file looks like a secret to guard itself.
 FAKE = "ghp_" + "a" * 36
@@ -135,6 +137,24 @@ class History(unittest.TestCase):
         commit('aws = "removed"\n')
         stop, *_ = check(repo, False)
         self.assertTrue(any(s.startswith("an unpushed commit: AWS access key") for s in stop), stop)
+
+
+class PreCommitHook(unittest.TestCase):
+    def test_hook_finds_the_kit_copy_when_guard_is_not_linked(self):
+        import os
+        from unittest import mock
+        kit = Path(tempfile.mkdtemp())
+        (kit / "hooks").mkdir()
+        (kit / "bin").mkdir()
+        hook = kit / "hooks/pre-commit"
+        hook.write_text(HOOK.read_text())
+        (kit / "bin/guard").write_text('#!/bin/sh\necho "guard ran $1"\n')
+        (kit / "bin/guard").chmod(0o755)
+        link = Path(tempfile.mkdtemp()) / "pre-commit"
+        link.symlink_to(hook)  # the way hooks/install.sh links it into a repo
+        with mock.patch.dict(os.environ, {"HOME": str(Path(tempfile.mkdtemp()))}):
+            r = subprocess.run(["sh", str(link)], capture_output=True, text=True)
+        self.assertEqual(r.stdout.strip(), "guard ran --staged")
 
 
 if __name__ == "__main__":

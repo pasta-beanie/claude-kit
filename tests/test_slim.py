@@ -83,6 +83,17 @@ class Slim(unittest.TestCase):
         self.slim.switch("plugin:two", on=False)
         self.assertTrue(json.loads((self.tmp / "settings.json.bak-slim").read_text())["enabledPlugins"]["biz@market"])
 
+    def test_utc_stamps_are_read_as_utc(self):
+        since = 1782900000  # 2026-07-01 10:00 UTC
+        write(self.tmp / "p/proj/s2.jsonl", [{"timestamp": "2026-07-01T10:30:00Z", "message": {"content": [
+            {"type": "tool_use", "name": "mcp__abc-123__search", "input": {}}]}}])
+        load = self.slim.startup_load(self.tmp / "p/proj/s1.jsonl")
+        with mock.patch.dict(os.environ, {"TZ": "Europe/London"}):
+            time.tzset()
+            self.addCleanup(time.tzset)
+            self.slim.count_uses(load, since)
+        self.assertEqual(load.items["connector:Trials"]["uses"], 1)
+
     def test_old_uses_inside_a_recent_file_dont_count(self):
         write(self.tmp / "p/proj/s2.jsonl", [{"timestamp": "2020-01-01T00:00:00Z", "message": {"content": [
             {"type": "tool_use", "name": "mcp__abc-123__search", "input": {}}]}}])
@@ -96,6 +107,13 @@ class Slim(unittest.TestCase):
         self.assertNotIn("skill:big-one", {f["id"] for f in self.slim.flags(load)})
         self.slim.keep("skill:big-one", False)
         self.assertIn("skill:big-one", {f["id"] for f in self.slim.flags(load)})
+
+    def test_damaged_keep_file_is_not_overwritten(self):
+        self.slim.keep("skill:one", True)
+        keep_file = self.tmp / "state" / "keep.json"
+        keep_file.write_text('["skill:one", "skill:')  # a write cut short
+        self.assertEqual(self.slim.keep("skill:two", True), 1)
+        self.assertEqual(keep_file.read_text(), '["skill:one", "skill:')
 
     def test_cannot_switch_app_connectors(self):
         self.assertEqual(self.slim.switch("connector:Trials", on=False), 1)

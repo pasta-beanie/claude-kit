@@ -119,6 +119,20 @@ class DropTest(unittest.TestCase):
         a = drop.answer(out)
         self.assertEqual((a["title"], a["type"], a["job"]["goal"]), ("T", "idea", "money"))
 
+    def test_job_needs_no_goal_and_the_job_line_has_none(self):
+        a = drop.answer('{"title": "T", "summary": "S", "tell": "L", "type": "idea",'
+                        ' "job": {"text": "build it", "expect": "3 sales"}}')
+        self.assertEqual(a["job"]["text"], "build it")
+        item = drop.parse("idea: a patch for the Pi radio", source="mac")
+        calls = []
+
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, stdout="J8 [proposed] T\n", stderr="")
+        with mock.patch.object(drop.subprocess, "run", side_effect=fake_run):
+            drop.file_it(item, a)
+        self.assertNotIn("goal", calls[1][calls[1].index("--why") + 1])
+
     def test_answer_drops_bad_jobs_and_types(self):
         a = drop.answer('{"title": "T", "summary": "S", "tell": "L", "type": "weird",'
                         ' "job": {"text": "x", "goal": "fame", "expect": "lots"}}')

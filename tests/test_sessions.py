@@ -41,6 +41,15 @@ class Sessions(unittest.TestCase):
         self.assertNotIn("private", json.dumps(list(got.values())))
         self.assertEqual(sessions.describe({"e": "prompt", "x": "hi"}, text=True), "hi")
 
+    def test_a_window_over_two_days_reads_the_days_in_between(self):
+        now = time.time()
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(sessions, "PET_DIR", Path(d)):
+            for days_back in (3, 2, 1, 0):
+                t = now - days_back * 86400 + 60
+                sessions.day_file(t).write_text(ev(t, f"day{days_back}", "tool", "step") + "\n")
+            got = sessions.read(now - 72 * 3600, now)
+        self.assertEqual([d["s"] for d in got], ["day3", "day2", "day1", "day0"])
+
 
 if __name__ == "__main__":
     unittest.main()

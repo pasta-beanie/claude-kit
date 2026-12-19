@@ -12,6 +12,7 @@ claude.ai plugins are switched off by Ben in the Claude app; slim says where.
 """
 from __future__ import annotations
 
+import calendar
 import json
 import os
 import re
@@ -197,7 +198,7 @@ def count_uses(load: Load, since: float) -> int:
                         load.items[key]["keys"].add(_server_key(name))
             ts = r.get("timestamp")
             try:
-                if ts and time.mktime(time.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S")) < since:
+                if ts and calendar.timegm(time.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S")) < since:  # stamps are UTC (Z)
                     continue
             except ValueError:
                 pass
@@ -263,9 +264,17 @@ def kept() -> set[str]:
 
 
 def keep(item_id: str, yes: bool) -> int:
-    ids = kept() | {item_id} if yes else kept() - {item_id}
+    path = STATE / "keep.json"
+    try:
+        current = set(json.loads(path.read_text())) if path.exists() else set()
+    except (OSError, ValueError, TypeError):  # damaged: writing now would wipe the whole kept list
+        print(f"slim: {path} can't be read, so nothing was changed. Move it aside and try again.", file=sys.stderr)
+        return 1
+    ids = current | {item_id} if yes else current - {item_id}
     STATE.mkdir(parents=True, exist_ok=True)
-    (STATE / "keep.json").write_text(json.dumps(sorted(ids), indent=1) + "\n")
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(sorted(ids), indent=1) + "\n")
+    os.replace(tmp, path)
     _log({"id": item_id, "keep": yes})
     print(f"{item_id} {'kept: no longer flagged' if yes else 'will be flagged again if it qualifies'}.")
     return 0

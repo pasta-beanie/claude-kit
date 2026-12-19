@@ -78,3 +78,39 @@ class PublishDecisionTest(unittest.TestCase):
             cmd = run.call_args[0][0]
         i = cmd.index("--disallowedTools")
         self.assertEqual(cmd[i + 1:i + 3], ["WebFetch", "WebSearch"])
+
+
+class StateTest(unittest.TestCase):
+    def test_damaged_state_is_kept_aside_not_trusted(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(listen, "STATE", Path(d) / "listen-state.json"):
+            listen.STATE.write_text('{"offset": 9')  # a write cut short
+            self.assertIsNone(listen.load_state())
+            self.assertFalse(listen.STATE.exists())
+            self.assertEqual(len(list(Path(d).glob("listen-state.damaged-*.json"))), 1)
+
+    def test_first_start_has_no_state(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(listen, "STATE", Path(d) / "listen-state.json"):
+            self.assertEqual(listen.load_state(), {})
+
+    def test_save_writes_through_a_temp_file(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(listen, "STATE", Path(d) / "listen-state.json"):
+            listen.save_state({"offset": 941})
+            self.assertEqual(listen.load_state(), {"offset": 941})
+            self.assertEqual(sorted(p.name for p in Path(d).iterdir()), ["listen-state.json"])
+
+    def test_skip_to_newest_acts_on_none_of_the_old_updates(self):
+        from unittest import mock
+        with mock.patch.object(listen, "api", return_value={"result": [{"update_id": 9}]}) as api:
+            self.assertEqual(listen.skip_to_newest("tok"), {"offset": 10})
+            self.assertEqual(api.call_args[0][1:3], ("getUpdates", {"offset": -1}))
+        with mock.patch.object(listen, "api", return_value={"result": []}):
+            self.assertEqual(listen.skip_to_newest("tok"), {})
