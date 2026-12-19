@@ -214,7 +214,8 @@ def goniometer(cap, F, path):
     ax.text(0.02, 0.02, f"correlation {st['correlation'] if st['correlation'] is None else round(st['correlation'], 2)}\n"
                         f"width {st['width'] if st['width'] is None else round(st['width'], 2)}\n"
                         f"low end (<180 Hz) correlation {'n/a' if lc is None else round(lc, 2)}"
-                        + ("" if lc is None else " solid" if lc >= 0.8 else " LOOSE" if lc >= 0.4 else " OUT OF PHASE"),
+                        + ("" if lc is None else " solid" if lc >= 0.8 else " LOOSE" if lc >= 0.4
+                           else " SMEARED" if lc >= 0 else " OUT OF PHASE"),
             transform=ax.transAxes, fontsize=8)
     pans = [o["pan"] for o in F["onsets"]]
     ax2.hist(pans, bins=21, range=(-1, 1), color=FG)

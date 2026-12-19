@@ -12,11 +12,38 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .common import SKIP_DIRS, WORKSPACE, run
+
+
+def _already_upstream(g: list[str], b: str) -> bool:
+    """True only when every path branch b changes already reads the same on the remote default branch (a squash-merge).
+    Any doubt, or any failing git call, is False, so the branch stays reported."""
+    def git(*args):
+        try:
+            r = subprocess.run(g + list(args), capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.TimeoutExpired):
+            return 1, ""
+        return r.returncode, r.stdout
+    default = next((ref for ref in ("origin/HEAD", "origin/main", "origin/master")
+                    if git("rev-parse", "--verify", "-q", ref)[0] == 0), None)
+    if not default:
+        return False
+    rc, base = git("merge-base", default, b)
+    if rc or not base.strip():
+        return False
+    rc, names = git("diff", "--no-renames", "--name-only", "-z", base.strip(), b)
+    if rc:
+        return False
+    paths = [p for p in names.split("\0") if p]
+    if not paths:
+        return True   # the branch changes nothing net
+    rc, _ = git("--literal-pathspecs", "diff", "--quiet", default, b, "--", *paths)
+    return rc == 0
 
 
 def find_repos(root: Path = WORKSPACE) -> list[Path]:
@@ -68,7 +95,7 @@ def state(repo: Path, remote: bool = False) -> dict:
     s["stranded"] = {}   # other local branches with commits that no remote has (local only, no network)
     for b in others:
         n = run(g + ["rev-list", "--count", b, "--not", "--remotes"]).strip()
-        if n.isdigit() and int(n):
+        if n.isdigit() and int(n) and not _already_upstream(g, b):
             s["stranded"][b] = int(n)
             s["issues"].append(f"{b}: {n} commit(s) not on any remote")
     if remote and url:

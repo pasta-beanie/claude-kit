@@ -128,8 +128,8 @@ def check(text: str) -> tuple[list[str], list[str], dict]:
     acad = [k for k in ACADEMIC if re.search(rf"\b{re.escape(k)}\b", low)]
     if acad:
         look.append("academic register: " + ", ".join(acad))
-    uk = [u for u, us in UK_US if re.search(rf"\b{u}", low)]
-    us = [us_ for u, us_ in UK_US if re.search(rf"\b{us_}(?!mes?\b)", low)]   # "programme(s)" is UK, not "program"
+    uk = [u for u, us in UK_US if re.search(rf"\b{u}(?:s)?\b" if u == "programme" else rf"\b{u}", low)]   # not "programmer"/"programmed"
+    us = [us_ for u, us_ in UK_US if re.search(rf"\b{us_}(?!m)", low)]   # "programme", "programming" etc. are not US "program"
     if uk and us:
         look.append(f"mixed spelling: UK ({', '.join(uk)}) and US ({', '.join(us)})")
     stats = {"words": words, "minutes": max(1, round(words / 230)), "links": links,

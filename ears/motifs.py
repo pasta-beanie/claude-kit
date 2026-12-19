@@ -321,6 +321,9 @@ def mix_salience(n: Note, mix: np.ndarray, sr: int) -> float | None:
     S, f = _spectrum(mix, sr, t0, t1)
     if S is None:
         return None
+    a, b = max(0, int(round(t0 * sr)) - int(0.001 * sr)), int(round(t1 * sr))
+    if float(np.abs(mix[a:b]).max(initial=0.0)) < 1e-7:
+        return -MARGIN_CAP_DB                        # digital silence under the note: nothing supports it
     w = max(erb(n.hz), n.hz * (2 ** (1 / 24) - 1) * 4)
     lobe = 2.0 / (t1 - t0)                       # a note this long smears over +-lobe Hz (Hann main lobe)
     if lobe >= w / 2:
@@ -386,8 +389,10 @@ def _presence(stems, mix, sr, layers, bar_t, b):
     def level(t0, t1):
         own = sum(float((stems[L][int(t0 * sr):int(t1 * sr)] ** 2).sum()) for L in layers if L in stems)
         rest = sum(float((x[int(t0 * sr):int(t1 * sr)] ** 2).sum()) for name, x in stems.items() if name not in layers)
-        return _db(own, rest)
+        return None if own == 0 and rest == 0 else _db(own, rest)   # silence: no level to compare
     before, after = level(t_prev, t_cur), level(t_cur, t_next)
+    if before is None or after is None:
+        return {"checked": False, "silent": True}
     return {"checked": True, "before_db": round(before, 1), "after_db": round(after, 1)}
 
 
@@ -462,7 +467,7 @@ def report(E: dict, title: str = "") -> str:
                 what += f", while {', '.join(f['others_playing'])} keep{'s' if len(f['others_playing']) == 1 else ''} playing"
             a = f.get("audio", {})
             audio = (f"its level against the rest {a['before_db']:+.0f} dB -> {a['after_db']:+.0f} dB" if a.get("checked")
-                     else "not checked (no stems)")
+                     else "not checked (silent in the stems)" if a.get("silent") else "not checked (no stems)")
             lines.append((f["role"], what, audio, False))
         quiet = all(x[3] for x in lines)
         L.append(f"**bar {b + 1}** ({_clock(bar_t.get(b))})" + (" — as before\n\n" if quiet else "\n\n"))

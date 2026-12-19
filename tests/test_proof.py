@@ -42,8 +42,16 @@ class ProofTest(unittest.TestCase):
         self.assertFalse(any("mixed spelling" in l for l in look), look)
         _, look, _ = proof.check("The programmes were UK only. We organise the centre of the work, the colour study.")
         self.assertFalse(any("mixed spelling" in l for l in look), look)
+        _, look, _ = proof.check("We do programming all day, a programmer's work. The programme is ready, a colour study.")
+        self.assertFalse(any("mixed spelling" in l for l in look), look)
         _, look, _ = proof.check("The program was a colour study. We organize the center of the work.")
         self.assertTrue(any("mixed spelling" in l for l in look), look)
+
+    def test_programmer_and_programmed_with_program_are_not_mixed_spelling(self):
+        _, look, _ = proof.check("A program for the programmer.")
+        self.assertFalse(any("mixed spelling" in l for l in look), look)
+        _, look, _ = proof.check("We programmed well. This is a program.")
+        self.assertFalse(any("mixed spelling" in l for l in look), look)
 
     def test_us_inflections_still_count_as_us_spelling(self):
         _, look, _ = proof.check("The colour of the neighborhood was odd. Behavioral colour notes.")

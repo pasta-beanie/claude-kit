@@ -112,6 +112,68 @@ class StrandedBranches(unittest.TestCase):
         self.assertIn("main: 1 commit(s) not on any remote", s["issues"])
         self.assertEqual(s["stranded"], {"main": 1})
 
+    def test_a_branch_squash_merged_into_the_remote_default_is_not_stranded(self):
+        tmp = Path(tempfile.mkdtemp()).resolve()
+        ws, repo = tmp / "ws", tmp / "ws" / "proj"
+        repo.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", "--bare", str(tmp / "origin.git")], check=True)
+        git(repo, "init", "-q", "-b", "main")
+        commit(repo, "a.txt")
+        git(repo, "remote", "add", "origin", str(tmp / "origin.git"))
+        git(repo, "push", "-q", "-u", "origin", "main")
+        git(repo, "checkout", "-q", "-b", "feature")
+        commit(repo, "feat.txt")
+        git(repo, "checkout", "-q", "main")
+        git(repo, "merge", "-q", "--squash", "feature")   # same change, new sha on main
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "squash feature")
+        git(repo, "push", "-q", "origin", "main")
+        with in_workspace(ws):
+            s = repos.state(repo)
+        self.assertEqual(s["stranded"], {})
+        self.assertFalse(any("not on any remote" in i for i in s["issues"]), s["issues"])
+
+    def test_a_rename_is_not_squash_merged_while_its_old_name_is_still_on_the_remote_default(self):
+        tmp = Path(tempfile.mkdtemp()).resolve()
+        ws, repo = tmp / "ws", tmp / "ws" / "proj"
+        repo.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", "--bare", str(tmp / "origin.git")], check=True)
+        git(repo, "init", "-q", "-b", "main")
+        commit(repo, "a.txt")
+        git(repo, "remote", "add", "origin", str(tmp / "origin.git"))
+        git(repo, "push", "-q", "-u", "origin", "main")
+        git(repo, "checkout", "-q", "-b", "feature")
+        git(repo, "mv", "a.txt", "b.txt")   # the branch renames a.txt to b.txt
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "rename")
+        git(repo, "checkout", "-q", "main")
+        (repo / "b.txt").write_bytes((repo / "a.txt").read_bytes())   # main has the new name, identical, and keeps a.txt
+        git(repo, "add", "-A")
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "copy")
+        git(repo, "push", "-q", "origin", "main")   # stay on main: stranded checks the other local branches
+        with in_workspace(ws):
+            s = repos.state(repo)
+        self.assertEqual(s["stranded"], {"feature": 1})
+
+    def test_a_timed_out_upstream_check_keeps_the_branch_reported(self):
+        tmp = Path(tempfile.mkdtemp()).resolve()
+        ws, repo = tmp / "ws", tmp / "ws" / "proj"
+        repo.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", "--bare", str(tmp / "origin.git")], check=True)
+        git(repo, "init", "-q", "-b", "main")
+        commit(repo, "a.txt")
+        git(repo, "remote", "add", "origin", str(tmp / "origin.git"))
+        git(repo, "push", "-q", "-u", "origin", "main")
+        commit(repo, "b.txt")
+        git(repo, "checkout", "-q", "-b", "feature")
+        real_run = subprocess.run
+
+        def run(args, **kw):
+            if "--name-only" in args:
+                raise subprocess.TimeoutExpired(args, kw.get("timeout", 20))
+            return real_run(args, **kw)
+        with in_workspace(ws), mock.patch("kit.repos.subprocess.run", side_effect=run):
+            s = repos.state(repo)
+        self.assertEqual(s["stranded"], {"main": 1})
+
 
 class WorkspaceEdges(unittest.TestCase):
     def setUp(self):
