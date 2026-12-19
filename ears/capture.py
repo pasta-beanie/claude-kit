@@ -82,6 +82,11 @@ def from_wav(path: str) -> Capture:
         half = 2 ** (8 * x.dtype.itemsize - 1)
         x = (x.astype(np.float32) - half) / half
     x = np.asarray(x, np.float32)
+    bad = int((~np.isfinite(x)).sum())
+    if bad:                                     # one broken sample would turn every loudness number into nothing
+        import sys
+        print(f"ears: {bad} broken samples (not numbers) in {path}: heard as silence", file=sys.stderr)
+        x = np.where(np.isfinite(x), x, np.float32(0))
     if x.ndim == 1:
         x = np.column_stack([x, x])
     from pathlib import Path

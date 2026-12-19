@@ -85,7 +85,8 @@ def fluct_weight(fm):
 def analyse(audio: np.ndarray, sr: int) -> dict:
     x = np.asarray(audio, float)
     if x.ndim == 2:
-        x = x.mean(axis=1) if x.shape[1] <= 2 else x.mean(axis=0)
+        from .features import mono_of
+        x = mono_of(x) if x.shape[1] <= 2 else x.mean(axis=0)
     t, bdb, centres = _frames_band_db(x, sr, FRAME_S, HOP_S)
     if len(t) == 0:
         return {}

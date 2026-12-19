@@ -62,6 +62,10 @@ def main(argv=None) -> int:
         gaps = {k: i - M["input_i"] for k, (i, t) in TARGETS.items()}
         print("  vs youtube/spotify -14: {:+.1f} dB;  apple/podcast -16: {:+.1f} dB".format(gaps["youtube"], gaps["apple"]))
         return 0
+    if not -99 <= M["input_i"] <= 0:
+        why = "it is silent" if M["input_i"] < -99 else "it is over 0 LUFS, more than ffmpeg can normalise: turn it down first"
+        print(f"loud: nothing written, {why}")
+        return 1
     lufs, tp = TARGETS[a.target] if a.target else (a.lufs, -1.0)
     if a.tp is not None:
         tp = a.tp

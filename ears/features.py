@@ -276,13 +276,23 @@ def whiten(mono: np.ndarray, order: int = 24, block: int = 2400) -> np.ndarray:
     return res
 
 
+def mono_of(x: np.ndarray) -> np.ndarray:
+    """The mono mix, or the louder channel when left and right cancel (one side flipped): the mix is then silence,
+    though the sound is not."""
+    x = x.astype(np.float64)
+    mono, power = x.mean(axis=1), (x ** 2).mean(axis=0)
+    if len(x) and (mono ** 2).mean() < 1e-4 * power.max():
+        return x[:, int(power.argmax())]
+    return mono
+
+
 def detect_onsets(x: np.ndarray, sr: int) -> np.ndarray:
     """Onset sample positions from two detectors:
     impulses in the prediction residual (single-sample clicks, even under loud
     sustained tones; also the first sample of noise bursts), and energy jumps on
     2.5 ms frames (tones, swells). Impulse positions are exact; energy onsets are
     refined to 0.5 ms."""
-    mono = x.astype(np.float64).mean(axis=1)
+    mono = mono_of(x)
     n = len(mono)
     hop = 120
     nf = n // hop
@@ -680,7 +690,7 @@ def analyse(x: np.ndarray, sr: int, events: list | None = None) -> dict:
     hop = int(round(FINE_HOP_S * sr))
     # long captures: coarser spectral hop so memory and time stay bounded
     spec_hop = hop * max(1, int(math.ceil(n / hop / 20000)))
-    mono = x.astype(np.float64).mean(axis=1)
+    mono = mono_of(x)
 
     fr = framed(x, sr, hop)
     # stereo image is judged above 120 Hz: hearing barely localises bass, and slow

@@ -307,5 +307,23 @@ class TestFilesAndSessions(unittest.TestCase):
         self.assertIn("sparser", md)
 
 
+class OddFiles(unittest.TestCase):
+    def test_a_flipped_channel_and_a_broken_sample_still_give_numbers(self):
+        import contextlib, io, tempfile
+        import numpy as np
+        from scipy.io import wavfile
+        from ears import capture, features
+        tone = 0.3 * np.sin(2 * np.pi * 440 * np.arange(48000) / 48000).astype(np.float32)
+        flipped = features.analyse(np.column_stack([tone, -tone]), 48000)
+        same = features.analyse(np.column_stack([tone, tone]), 48000)
+        self.assertAlmostEqual(flipped["summary"]["spectrum"]["centroid_hz"], same["summary"]["spectrum"]["centroid_hz"], delta=1)
+        tone[1000] = np.nan
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()) as err:
+            wavfile.write(f"{tmp}/a.wav", 48000, np.column_stack([tone, tone]))
+            x = capture.from_wav(f"{tmp}/a.wav").audio
+        self.assertTrue(np.isfinite(x).all())
+        self.assertIn("2 broken samples", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
