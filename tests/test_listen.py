@@ -57,6 +57,10 @@ class ListenTest(unittest.TestCase):
         del m["message"]["text"]
         m["message"]["caption"] = "what is wrong here?"
         self.assertIn("what is wrong here?", listen.from_ben([m], BEN)[0][0])
+        m["message"]["caption"] = "https://example.org/a"      # a link still goes in the drop box
+        self.assertEqual(listen.from_ben([m], BEN)[0], ["https://example.org/a"])
+        m["message"]["forward_origin"] = {"type": "user"}      # unless someone else wrote it
+        self.assertIn("not his instructions", listen.from_ben([m], BEN)[0][0])
 
     def test_empty_batch(self):
         self.assertEqual(listen.from_ben([], BEN), ([], 0, 0))

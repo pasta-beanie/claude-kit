@@ -116,7 +116,9 @@ def from_ben(updates: list[dict], chat_id: int) -> tuple[list[str], int, int]:
         if chat.get("id") == chat_id and sender.get("id") == chat_id and chat.get("type") == "private":
             text = m.get("text") or ""
             if m.get("caption"):
-                text = f"(A photo or file you can't see came with these words.)\n{m['caption']}"
+                text = m["caption"]
+                if not drop.is_drop(text):   # a link or idea: goes in the drop box as it is
+                    text = f"(A photo or file you can't see came with these words.)\n{text}"
             answered = m.get("reply_to_message") or {}
             if is_forward(m):
                 text = as_forwarded(text)
