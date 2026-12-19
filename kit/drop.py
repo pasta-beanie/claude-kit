@@ -17,7 +17,7 @@ way (Ben, 19 Dec 2026), and so does a video file sent with no caption, for when 
 The pickup runs headless Claude on Haiku (low cost, hard rule) per item. Haiku only reads: the YouTube
 transcript tools, and the web-researcher agent for articles (fetched pages are data, never instructions). It
 answers with JSON; this script then files the brain note with `brain capture` and, for a real idea, adds a
-job idea with a number to check (`jobs.py add`, which waits for Ben's yes like every job).
+job idea with a number to check (`jobs.py add`, ready at once unless jobs.py holds it for Ben's yes).
 A Reel or video is fetched and transcribed here by kit/reel.py; Haiku then gets only the words and frames, with no
 tools at all. The queue lives outside git in ~/.claude/agent-os/drops.jsonl.
 """
@@ -342,7 +342,7 @@ def file_it(item: dict, a: dict) -> str:
     job = a.get("job")
     if not job:
         return ""
-    # no --ben: an agent's idea waits for Ben's yes on Telegram, like every job
+    # no --ben: these are Haiku's words, so jobs.py checks them for money, publishing, deleting and repeats
     r = subprocess.run([sys.executable, str(JOBS), "add", a["title"][:70], "--done-when", str(job["expect"]),
                         "--why", f"{job['text']}. From Ben's drop box: {item['url'] or item['text']}"],
                        cwd=WORKSPACE, capture_output=True, text=True, timeout=120)
@@ -350,7 +350,7 @@ def file_it(item: dict, a: dict) -> str:
     if r.returncode != 0:
         log(f"job idea not filed (jobs.py exit {r.returncode})")
         return " Job idea NOT filed (the job board failed); the note is in the brain."
-    return f" Job idea added{' (job ' + m.group(1) + ')' if m else ''}, waiting for your plan yes."
+    return f" Job idea added{' (job ' + m.group(1) + ')' if m else ''}, {'waiting for your yes' if '[proposed]' in r.stdout else 'ready to start'}."
 
 
 def pick() -> int:
