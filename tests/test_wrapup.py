@@ -7,7 +7,7 @@ from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from kit import checkup, wrapup
+from kit import checkup, repos, wrapup
 
 
 def git(repo, *args):
@@ -54,6 +54,11 @@ class BrainReminderTests(unittest.TestCase):
                 mock.patch("kit.wrapup.sync_command", return_value=["sync"]), redirect_stdout(io.StringIO()):
             self.assertEqual(wrapup.main(["/nonexistent", "--sync"]), 1)
 
+    def test_sync_warnings_are_not_a_wrapup_failure(self):
+        with mock.patch("kit.wrapup.brain_inbox", return_value=""), mock.patch("kit.wrapup.subprocess.call", return_value=3), \
+                mock.patch("kit.wrapup.sync_command", return_value=["sync"]), redirect_stdout(io.StringIO()):
+            self.assertEqual(wrapup.main(["/nonexistent", "--sync"]), 0)
+
     def test_sync_script_runs_directly_off_windows(self):
         with mock.patch("kit.wrapup.os.name", "posix"):
             self.assertEqual(wrapup.sync_command(), [str(wrapup.KIT / "bin" / "sync")])
@@ -88,6 +93,24 @@ class BrainReminderTests(unittest.TestCase):
         text = self.wrapup_output("")
         self.assertTrue(text.rstrip().endswith('brain capture -t lesson "..."'))
         self.assertNotIn("capture(s) already wait", text)
+
+
+class StrandedBranches(unittest.TestCase):
+    def test_a_local_branch_with_commits_on_no_remote_is_reported(self):
+        tmp = Path(tempfile.mkdtemp()).resolve()
+        ws, repo = tmp / "ws", tmp / "ws" / "proj"
+        repo.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", "--bare", str(tmp / "origin.git")], check=True)
+        git(repo, "init", "-q", "-b", "main")
+        commit(repo, "a.txt")
+        git(repo, "remote", "add", "origin", str(tmp / "origin.git"))
+        git(repo, "push", "-q", "-u", "origin", "main")
+        commit(repo, "b.txt")   # main now has one commit on no remote
+        git(repo, "checkout", "-q", "-b", "feature")   # checked out, with no upstream
+        with in_workspace(ws):
+            s = repos.state(repo)
+        self.assertIn("main: 1 commit(s) not on any remote", s["issues"])
+        self.assertEqual(s["stranded"], {"main": 1})
 
 
 class WorkspaceEdges(unittest.TestCase):

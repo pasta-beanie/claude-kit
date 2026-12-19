@@ -53,6 +53,17 @@ def tree(root: Path, unreadable: list[str] | None = None) -> dict[str, int]:
     return files
 
 
+def links(root: Path) -> dict[str, str]:
+    """{relative path: link target} for every symlink, folders too (os.walk lists a linked folder but never enters it)."""
+    out = {}
+    for dirpath, dirnames, filenames in os.walk(root):
+        for n in dirnames + filenames:
+            p = Path(dirpath) / n
+            if p.is_symlink():
+                out[str(p.relative_to(root))] = os.readlink(p)
+    return out
+
+
 def sha(p: Path) -> str:
     h = hashlib.sha256()
     with open(p, "rb") as fh:
@@ -66,6 +77,13 @@ def verify(src: Path, dst: Path, quick: bool) -> tuple[list[str], dict]:
     unread = []
     a, b = tree(src, unread), tree(dst)
     problems += [f"could not read folder, so its files were not checked: {f}" for f in unread]
+    real, folder_links = os.path.realpath(src), []
+    for rel, target in sorted(links(src).items()):
+        where = os.path.realpath(os.path.join(src, os.path.dirname(rel), target))
+        if os.path.isabs(target) and (where == real or where.startswith(real + os.sep)):
+            problems.append(f"link points back into the source, so it breaks once the original is removed: {rel} -> {target}")
+        if (src / rel).is_dir():
+            folder_links.append(f"{rel} -> {target}")
     b.pop(".offload-manifest.json", None)
     missing = sorted(set(a) - set(b))
     extra = sorted(set(b) - set(a))
@@ -83,7 +101,8 @@ def verify(src: Path, dst: Path, quick: bool) -> tuple[list[str], dict]:
         if time.time() - t > 5 and i % 200 == 0:
             print(f"  verified {i}/{len(pick)} files...", file=sys.stderr)
     info = {"files": len(a), "bytes": sum(max(0, s) for s in a.values()), "hashed": len(pick),
-            "missing": len(missing), "size_differs": len(wrong), "extra_in_copy": len(extra), "sha256": hashes}
+            "missing": len(missing), "size_differs": len(wrong), "extra_in_copy": len(extra), "sha256": hashes,
+            "folder_links": folder_links}
     return problems, info
 
 
@@ -134,9 +153,11 @@ def main(argv=None) -> int:
     man = copy / ".offload-manifest.json" if copy.exists() else None
     if man:
         man.write_text(json.dumps({"source": str(src), "copy": str(copy), "when": time.strftime("%Y-%m-%d %H:%M"),
-                                   **info}, indent=1))
+                                   **{k: v for k, v in info.items() if k != "folder_links"}}, indent=1))
     print(f"\n{info['files']} files, {human(info['bytes'])}; {info['hashed']} checked by SHA-256"
           + (f"; {info['extra_in_copy']} extra file(s) in the copy" if info["extra_in_copy"] else ""))
+    for f in info["folder_links"]:
+        print(f"  symlinked folder, copied as a link: {f}")
     if problems:
         print("NOT safe to remove the original:")
         print("\n".join(f"  - {p}" for p in problems[:40]))

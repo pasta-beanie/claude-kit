@@ -292,4 +292,7 @@ if [ "$t_warn" = 0 ] && [ "$t_err" = 0 ]; then
 else
   echo "$t_ok synced, $t_warn need a look (⚠), $t_err failed (✗)$held_note."
 fi
-[ "$t_err" = 0 ] && [ "$t_warn" = 0 ]
+# Exit codes: 0 all clear, 1 a repo failed, 3 only warnings (wrapup treats 3 as fine, 1 as a failure).
+[ "$t_err" != 0 ] && exit 1
+[ "$t_warn" != 0 ] && exit 3
+exit 0

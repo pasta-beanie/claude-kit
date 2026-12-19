@@ -23,6 +23,20 @@ class OffloadTest(unittest.TestCase):
                 os.chmod(src / "sub", stat.S_IRWXU)
         self.assertTrue(any("could not read folder" in p and "sub" in p for p in problems), problems)
 
+    def test_a_link_back_into_the_source_is_reported_and_a_relative_one_is_not(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as d:
+            src, copy = Path(d) / "src", Path(d) / "copy"
+            (src / "sub").mkdir(parents=True)
+            (src / "sub" / "data.txt").write_text("x")
+            (src / "alias").symlink_to(src / "sub")        # absolute, back into the source
+            (src / "rel").symlink_to(os.path.join("sub"))   # relative, still works in the copy
+            shutil.copytree(src, copy, symlinks=True)
+            problems, info = offload.verify(src, copy, quick=False)
+        self.assertTrue(any("points back into the source" in p and "alias" in p for p in problems), problems)
+        self.assertEqual(len([p for p in problems if "points back" in p]), 1, problems)
+        self.assertEqual(sorted(info["folder_links"]), [f"alias -> {src / 'sub'}", "rel -> sub"])
+
 
 if __name__ == "__main__":
     unittest.main()

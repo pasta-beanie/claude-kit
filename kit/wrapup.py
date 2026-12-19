@@ -86,6 +86,8 @@ def main(argv=None) -> int:
                     line(True, "no upstream to compare with")
             else:
                 line(False, "no remote")
+            for b, n in s["stranded"].items():
+                line(False, f"branch {b} has {n} commit(s) not on GitHub (git push -u origin {b})")
         stop, look, what, vis, n = guard.check(repo, False)
         if n:
             line(not stop, f"guard: {len(stop)} thing(s) that must not be pushed" if stop else
@@ -134,7 +136,8 @@ def main(argv=None) -> int:
         if cmd is None:
             print("  !!  can't run sync: no sh found (install Git for Windows, or run `sync` from Git Bash)", flush=True)
             return 1
-        return subprocess.call(cmd)  # sync's own exit code: 1 when a push or pull failed
+        code = subprocess.call(cmd)  # sync's exit code: 1 when a repo failed, 3 when only warnings (not a failure)
+        return 0 if code == 3 else code
     return 0
 
 

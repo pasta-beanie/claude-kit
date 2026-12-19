@@ -57,9 +57,12 @@ if __name__ == "__main__":
 class PublishDecisionTest(unittest.TestCase):
     def test_approve_goes_to_gate_not_claude(self):
         import tempfile
+        from pathlib import Path
         from unittest import mock
-        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"PUBLISH_GATE_DIR": d}):
-            from kit import listen
+        # The gate sits in the workspace this kit lives in, found from this file so a HOME override still reaches it.
+        gate = Path(__file__).resolve().parents[3] / ".claude" / "scripts" / "publish_gate.py"
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"PUBLISH_GATE_DIR": d}), \
+                mock.patch.object(listen, "GATE", gate):
             spec = __import__("importlib.util").util.spec_from_file_location("pg", listen.GATE)
             pg = __import__("importlib.util").util.module_from_spec(spec); spec.loader.exec_module(pg)
             rid = pg.request("connector", "create_post", "test post", payload={"text": "hi"})
@@ -90,6 +93,17 @@ class StateTest(unittest.TestCase):
             self.assertIsNone(listen.load_state())
             self.assertFalse(listen.STATE.exists())
             self.assertEqual(len(list(Path(d).glob("listen-state.damaged-*.json"))), 1)
+
+    def test_unreadable_state_is_not_damage_and_is_not_moved(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(listen, "STATE", Path(d) / "listen-state.json"):
+            listen.STATE.mkdir()  # a read fails with an OSError that is not corruption
+            with self.assertRaises(OSError):
+                listen.load_state()
+            self.assertTrue(listen.STATE.is_dir())
+            self.assertEqual(list(Path(d).glob("listen-state.damaged-*.json")), [])
 
     def test_first_start_has_no_state(self):
         import tempfile

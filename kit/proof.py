@@ -129,7 +129,7 @@ def check(text: str) -> tuple[list[str], list[str], dict]:
     if acad:
         look.append("academic register: " + ", ".join(acad))
     uk = [u for u, us in UK_US if re.search(rf"\b{u}", low)]
-    us = [us_ for u, us_ in UK_US if re.search(rf"\b{us_}", low)]
+    us = [us_ for u, us_ in UK_US if re.search(rf"\b{us_}(?!mes?\b)", low)]   # "programme(s)" is UK, not "program"
     if uk and us:
         look.append(f"mixed spelling: UK ({', '.join(uk)}) and US ({', '.join(us)})")
     stats = {"words": words, "minutes": max(1, round(words / 230)), "links": links,

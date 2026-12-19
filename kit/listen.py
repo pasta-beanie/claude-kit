@@ -134,7 +134,8 @@ def say(token: str, chat: int, text: str) -> None:
 
 
 def load_state() -> dict | None:
-    """The saved state: {} on first start, None if the file is damaged (it is moved aside, never trusted)."""
+    """The saved state: {} on first start, None if the file is damaged (it is moved aside, never trusted).
+    A file that cannot be read (OSError) is not damage: it raises, and run() waits and reads it again."""
     try:
         s = json.loads(STATE.read_text())
         if isinstance(s, dict):
@@ -142,7 +143,7 @@ def load_state() -> dict | None:
         raise ValueError("not an object")
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError):
+    except ValueError:
         try:
             STATE.replace(STATE.with_name(f"listen-state.damaged-{int(time.time())}.json"))
         except OSError:
@@ -260,7 +261,13 @@ def run() -> int:
         print(f"listen: Telegram isn't set up ({CONFIG})", file=sys.stderr)
         return 1
     token, chat = cfg
-    state = load_state()
+    while True:  # an unreadable state file is not damage: wait and read it again, never skip the old updates
+        try:
+            state = load_state()
+            break
+        except OSError as e:
+            log(f"listen state can't be read ({type(e).__name__}), retrying in 15 s")
+            time.sleep(15)
     while state is None:  # damaged state, kept aside: start from the newest update, acting on none of the old ones
         try:
             state = skip_to_newest(token)

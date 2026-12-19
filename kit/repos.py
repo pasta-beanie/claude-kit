@@ -65,6 +65,12 @@ def state(repo: Path, remote: bool = False) -> dict:
     s["last_commit_days"] = round((time.time() - int(last)) / 86400, 1) if last else None
     others = [b for b in run(g + ["branch", "--format=%(refname:short)"]).split() if b != head]
     s["other_branches"] = len(others)
+    s["stranded"] = {}   # other local branches with commits that no remote has (local only, no network)
+    for b in others:
+        n = run(g + ["rev-list", "--count", b, "--not", "--remotes"]).strip()
+        if n.isdigit() and int(n):
+            s["stranded"][b] = int(n)
+            s["issues"].append(f"{b}: {n} commit(s) not on any remote")
     if remote and url:
         ok = run(["git", "ls-remote", "--exit-code", "-h", url], timeout=15) != ""
         s["remote_ok"] = ok

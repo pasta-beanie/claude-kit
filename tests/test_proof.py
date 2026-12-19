@@ -37,6 +37,19 @@ class ProofTest(unittest.TestCase):
         fixed = (tmp / "draft.fixed.md").read_text(encoding="utf-8")
         self.assertIn("\n\nSecond paragraph", fixed)
 
+    def test_uk_only_draft_with_programme_is_not_called_mixed_spelling(self):
+        _, look, _ = proof.check("The programme was a colour study. We organise the centre of the work.")
+        self.assertFalse(any("mixed spelling" in l for l in look), look)
+        _, look, _ = proof.check("The programmes were UK only. We organise the centre of the work, the colour study.")
+        self.assertFalse(any("mixed spelling" in l for l in look), look)
+        _, look, _ = proof.check("The program was a colour study. We organize the center of the work.")
+        self.assertTrue(any("mixed spelling" in l for l in look), look)
+
+    def test_us_inflections_still_count_as_us_spelling(self):
+        _, look, _ = proof.check("The colour of the neighborhood was odd. Behavioral colour notes.")
+        self.assertTrue(any("mixed spelling" in l and "neighbor" in l for l in look), look)
+        self.assertTrue(any("mixed spelling" in l and "behavior" in l for l in look), look)
+
 
 if __name__ == "__main__":
     unittest.main()
