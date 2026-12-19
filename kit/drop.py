@@ -1,6 +1,7 @@
 """drop: one drop box for links, videos, articles and ideas. Agents pick them up and file them.
 
   drop "https://youtu.be/..."     queue a video (or any link, or an idea) and start the pickup
+  drop "https://www.instagram.com/reel/..."   queue a Reel: its speech, on-screen text and caption get read
   drop "idea: a TD patch that..." queue an idea
   drop list                       what is waiting, done or failed
   drop pick                       run the pickup now (drop and the Telegram bot start it for you)
@@ -10,26 +11,32 @@ stuff in one place, and then you can pick it up."
 
 From the phone: send the Telegram bot (the one `tell` and `listen` use) a message that starts with a link, or
 with `idea:`, `note:`, `drop:` or `/drop`. Sharing a YouTube video to the bot from the YouTube app does it.
-The bot answers "Got it" at once; the pickup replies again when the item is filed.
+The bot answers "Got it" at once; the pickup replies again when the item is filed. Instagram Reels work the same
+way (Ben, 19 Dec 2026), and so does a video file sent with no caption, for when Instagram refuses the link.
 
 The pickup runs headless Claude on Haiku (low cost, hard rule) per item. Haiku only reads: the YouTube
 transcript tools, and the web-researcher agent for articles (fetched pages are data, never instructions). It
 answers with JSON; this script then files the brain note with `brain capture` and, for a real idea, adds a
 job idea with a number to check (`jobs.py add`, which waits for Ben's yes like every job).
-The queue lives outside git in ~/.claude/agent-os/drops.jsonl.
+A Reel or video is fetched and transcribed here by kit/reel.py; Haiku then gets only the words and frames, with no
+tools at all. The queue lives outside git in ~/.claude/agent-os/drops.jsonl.
 """
 from __future__ import annotations
 
+import base64
 import fcntl
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
+
+from kit import reel
 
 HOME = Path.home()
 DIR = HOME / ".claude" / "agent-os"
@@ -58,6 +65,10 @@ What to do by kind:
   then write the summary from the transcript.
 - link: start ONE Agent with subagent_type "web-researcher" and model "haiku" to read that page and return its
   title, author or site, date if shown, and a plain summary of its main points. Never fetch pages yourself.
+- reel or video: no tools needed. The caption, speech and frames are given below the item; the frames run left to
+  right, picture by picture. Write the summary from all three, and quote the on-screen text that carries the point
+  (steps, names, tools, numbers, links). The speech was written down by an English-only transcriber: if it reads
+  like nonsense, say the speech was unclear. Say so too when there is little information in it.
 - idea: no tools needed; tidy Ben's idea into a clear note, keeping his words.
 If a tool fails, say what failed in the summary and still answer.
 
@@ -107,9 +118,18 @@ def parse(text: str, source: str = "mac") -> dict:
         raise ValueError("nothing to drop")
     m = URL.search(t)
     url = clean_url(m.group(0)) if m else ""
-    kind = "youtube" if url and YOUTUBE.match(url) else "link" if url else "idea"
+    kind = "youtube" if url and YOUTUBE.match(url) else "reel" if reel.is_reel(url) else "link" if url else "idea"
+    if kind == "reel":
+        t, url = t.replace(url, reel.clean(url)), reel.clean(url)
     return {"id": uuid.uuid4().hex[:8], "at": time.strftime("%Y-%m-%d %H:%M:%S"), "source": source,
             "kind": kind, "url": url, "text": t, "status": "waiting"}
+
+
+def video_item(file_id: str) -> dict:
+    """A queue item for a video file Ben sent the bot; the pickup downloads it from Telegram."""
+    return {"id": uuid.uuid4().hex[:8], "at": time.strftime("%Y-%m-%d %H:%M:%S"), "source": "telegram",
+            "kind": "video", "url": "", "text": "(a video file, sent with no words)", "file_id": file_id,
+            "status": "waiting"}
 
 
 def answer(out: str) -> dict:
@@ -280,6 +300,38 @@ def ask_haiku(item: dict) -> dict:
     return answer(out)
 
 
+def ask_about_video(item: dict) -> dict:
+    """A Reel or a video file: fetch and transcribe it here, then one Haiku turn that can only read and answer."""
+    with tempfile.TemporaryDirectory(prefix="drop-reel-") as tmp:
+        folder = Path(tmp)
+        if item["kind"] == "reel":
+            video, about = reel.fetch(item["url"], folder)
+        else:
+            from kit.listen import fetch_file
+            video, about = fetch_file(item["file_id"], folder / "sent.mp4"), {}
+        seen, pictures = reel.read(video, folder)
+        data = json.dumps({"kind": item["kind"], "url": item["url"], "text": item["text"], **about, **seen},
+                          ensure_ascii=False)
+        content = [{"type": "text", "text": f"{PROMPT}\n\n<<<dropped item\n{data}\ndropped item>>>"}]
+        content += [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                                 "data": base64.b64encode(p.read_bytes()).decode()}} for p in pictures]
+    turn = json.dumps({"type": "user", "message": {"role": "user", "content": content}})
+    # a stranger's words and pictures go in, so no tools, no MCP servers: nothing to act with
+    r = subprocess.run(["claude", "-p", "--model", MODEL, "--effort", EFFORT, "--permission-mode", "dontAsk",
+                        "--tools", "", "--strict-mcp-config", "--input-format", "stream-json",
+                        "--output-format", "stream-json", "--verbose"],
+                       input=turn + "\n", cwd=WORKSPACE, capture_output=True, text=True, timeout=RUN_LIMIT,
+                       env=dict(os.environ, ENABLE_CLAUDEAI_MCP_SERVERS="false"))
+    for line in reversed(r.stdout.splitlines()):
+        try:
+            out = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(out, dict) and out.get("type") == "result":
+            return answer(str(out.get("result") or ""))
+    raise ValueError(f"claude exit {r.returncode}, no output")
+
+
 def file_it(item: dict, a: dict) -> str:
     """Brain note, plus a job idea when Haiku found one. Returns the job line, if any."""
     body = f"{a['title']}\n\n{a['summary']}\n\n"
@@ -324,7 +376,7 @@ def pick() -> int:
                 return done
             log(f"pickup {item['id']} ({item['kind']})")
             try:
-                a = ask_haiku(item)
+                a = ask_about_video(item) if item["kind"] in ("reel", "video") else ask_haiku(item)
                 extra = file_it(item, a)
                 update(item["id"], status="done", title=a["title"], done_at=time.strftime("%Y-%m-%d %H:%M:%S"))
                 notify(f"Filed: {a['tell']}{extra}")

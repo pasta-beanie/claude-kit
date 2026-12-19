@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -55,6 +56,7 @@ MODEL, EFFORT = "opus", "medium"
 SAME_TALK = 2 * 3600  # seconds: a text within this of the last one resumes the same session
 RUN_LIMIT = 30 * 60  # seconds one job may take
 CHUNK = 4000  # Telegram's cap is 4096
+MAX_FILE = 20 * 1024 * 1024  # a bot can't download more than this from Telegram
 
 PROMPT = (
     "This message is from Ben, typed on his phone and sent over Telegram. Only his own chat can reach you "
@@ -101,6 +103,19 @@ def as_forwarded(text: str) -> str:
             "<<<forwarded\n" + text + "\nforwarded>>>")
 
 
+def wordless_video(m: dict) -> dict | None:
+    """The video file in a message that has no caption, else None."""
+    v = m.get("video") or m.get("document") or {}
+    is_video = m.get("video") or str(v.get("mime_type")).startswith("video/")
+    return v if is_video and v.get("file_id") and not m.get("caption") else None
+
+
+def captioned_albums(updates: list[dict]) -> set:
+    """Albums with a caption: Telegram puts it on one item only, so the others must not look wordless."""
+    ms = [u.get("message") or {} for u in updates]
+    return {m["media_group_id"] for m in ms if m.get("media_group_id") and m.get("caption")}
+
+
 def from_ben(updates: list[dict], chat_id: int) -> tuple[list[str], int, int]:
     """Ben's texts out of a getUpdates batch, plus the next offset and how many were dropped.
 
@@ -114,6 +129,8 @@ def from_ben(updates: list[dict], chat_id: int) -> tuple[list[str], int, int]:
         m = u.get("message") or {}
         chat, sender = m.get("chat") or {}, m.get("from") or {}
         if chat.get("id") == chat_id and sender.get("id") == chat_id and chat.get("type") == "private":
+            if wordless_video(m):   # videos_from_ben has it
+                continue
             text = m.get("text") or ""
             if m.get("caption"):
                 text = m["caption"]
@@ -129,6 +146,33 @@ def from_ben(updates: list[dict], chat_id: int) -> tuple[list[str], int, int]:
         else:
             dropped += 1
     return texts, offset, dropped
+
+
+def videos_from_ben(updates: list[dict], chat_id: int) -> list[dict]:
+    """Videos Ben sent with no words: they go in the drop box. One with a caption is a request, so from_ben reads it."""
+    out, albums = [], captioned_albums(updates)
+    for u in updates:
+        m = u.get("message") or {}
+        chat, sender = m.get("chat") or {}, m.get("from") or {}
+        v = wordless_video(m)
+        if v and m.get("media_group_id") not in albums and chat.get("id") == chat_id and sender.get("id") == chat_id and chat.get("type") == "private":
+            out.append(v)
+    return out
+
+
+def fetch_file(file_id: str, to: Path) -> Path:
+    """Download a file Ben sent the bot. The URL holds the token, so no error ever carries it."""
+    cfg = config()
+    if cfg is None:
+        raise ValueError("Telegram isn't set up")
+    try:
+        path = api(cfg[0], "getFile", {"file_id": file_id})["result"]["file_path"]
+        with urllib.request.urlopen(f"https://api.telegram.org/file/bot{cfg[0]}/{path}", timeout=120) as r, \
+                to.open("wb") as f:
+            shutil.copyfileobj(r, f)
+    except Exception as e:
+        raise ValueError(f"couldn't get the video from Telegram ({type(e).__name__})") from None
+    return to
 
 
 def chunks(text: str) -> list[str]:
@@ -276,6 +320,16 @@ def handle(token: str, chat: int, text: str, state: dict) -> None:
     say(token, chat, answer)
 
 
+def handle_video(token: str, chat: int, video: dict) -> None:
+    if (video.get("file_size") or 0) > MAX_FILE:
+        say(token, chat, "That video is over 20 MB, and Telegram won't let a bot download it. Send a shorter or smaller one.")
+        return
+    waiting = drop.add(drop.video_item(video["file_id"]))
+    drop.kick()
+    log("drop queued (video)")
+    say(token, chat, f"Got it (video). {waiting} in the drop box; I'll message you when it's filed.")
+
+
 def run() -> int:
     cfg = config()
     if cfg is None:
@@ -310,12 +364,16 @@ def run() -> int:
             log(f"poll failed ({type(e).__name__}), retrying in 15 s")
             time.sleep(15)
             continue
-        texts, offset, dropped = from_ben(res.get("result") or [], chat)
+        updates = res.get("result") or []
+        texts, offset, dropped = from_ben(updates, chat)
+        videos = videos_from_ben(updates, chat)
         if dropped:
             log(f"dropped {dropped} update(s) not from Ben")
         if offset:  # move past everything first, so a crash never replays a job
             state["offset"] = offset
             save_state(state)
+        for video in videos:
+            handle_video(token, chat, video)
         for text in texts:
             handle(token, chat, text, state)
 

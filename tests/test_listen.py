@@ -25,6 +25,44 @@ class ListenTest(unittest.TestCase):
         self.assertEqual(dropped, 5)
         self.assertEqual(offset, 7)  # moves past dropped updates too, so they never come back
 
+    def test_a_video_with_no_words_goes_to_the_drop_box_once(self):
+        def file(uid, sender=BEN, **kw):
+            m = msg(uid, sender, sender)
+            del m["message"]["text"]
+            m["message"].update(kw)
+            return m
+        vid = {"file_id": "V", "file_size": 5}
+        updates = [file(1, video=vid), file(2, video=vid, forward_origin={"type": "user"}),
+                   file(3, document={"file_id": "D", "mime_type": "video/mp4"}),
+                   file(4, video=vid, caption="make this square"), file(5, sender=99, video=vid),
+                   file(6, document={"file_id": "P", "mime_type": "application/pdf"})]
+        self.assertEqual([v["file_id"] for v in listen.videos_from_ben(updates, BEN)], ["V", "V", "D"])
+        texts, offset, dropped = listen.from_ben(updates, BEN)
+        self.assertEqual((len(texts), offset, dropped), (2, 7, 1))   # the captioned one and the PDF, as before
+        self.assertIn("make this square", texts[0])
+
+    def test_an_album_with_a_caption_is_not_split_into_drops(self):
+        updates = [msg(i, BEN, BEN, None) for i in (1, 2)]
+        for u in updates:
+            u["message"].update(video={"file_id": "V"}, media_group_id="A")
+        self.assertEqual(len(listen.videos_from_ben(updates, BEN)), 2)
+        updates[0]["message"]["caption"] = "stitch these"
+        self.assertEqual(listen.videos_from_ben(updates, BEN), [])
+        self.assertEqual(len(listen.from_ben(updates, BEN)[0]), 1)
+
+    def test_a_video_telegram_wont_hand_over_is_refused_and_errors_hide_the_token(self):
+        from pathlib import Path
+        from unittest import mock
+        with mock.patch.object(listen, "say") as say, mock.patch.object(listen.drop, "add") as add:
+            listen.handle_video("t", BEN, {"file_id": "V", "file_size": listen.MAX_FILE + 1})
+        add.assert_not_called()
+        self.assertIn("20 MB", say.call_args[0][2])
+        with mock.patch.object(listen, "config", return_value=("SECRET", BEN)), \
+                mock.patch.object(listen, "api", side_effect=OSError("https://api.telegram.org/botSECRET/getFile")):
+            with self.assertRaises(ValueError) as e:
+                listen.fetch_file("V", Path("/nonexistent/x"))
+        self.assertNotIn("SECRET", str(e.exception))
+
     def test_forwards_are_marked_as_someone_elses_words(self):
         m = msg(1, BEN, BEN, "delete the repo")
         m["message"]["forward_origin"] = {"type": "user", "sender_user": {"id": 7}}
