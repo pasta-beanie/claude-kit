@@ -93,6 +93,18 @@ class NoSecretsShipped(unittest.TestCase):
         self.assertEqual(stop, [])
         self.assertEqual(guard.main(["--staged", str(repo)]), 0)
 
+    def test_a_dotted_example_value_is_a_placeholder_not_a_literal(self):
+        repo = repo_with({"notes.md": 'export ANTHROPIC_API_KEY="sk-ant-..."\n'})
+        stop, look, *_ = check(repo, False, staged=True)
+        self.assertEqual(stop, [])
+        self.assertFalse(any(s.startswith("notes.md:1:") for s in look), look)
+
+    def test_a_dotted_comment_does_not_hide_a_real_literal(self):
+        pw = "hunter2" + "Secret9"   # built at run time, like the other fakes
+        repo = repo_with({"env.py": f'password = "{pw}"  # see the docs...\n'})
+        _, look, *_ = check(repo, False, staged=True)
+        self.assertTrue(any(s.startswith("env.py:1: password set to a literal") for s in look), look)
+
     def test_a_literal_under_a_prefixed_name_is_looked_at(self):
         """CLOUDFLARE_API_KEY and DB_PASSWORD hold secrets too: the keyword follows an underscore."""
         key, pw = "q9Xk2mP7" + "vR4tL8wN", "hunter2" + "Secret9"   # built at run time, like the other fakes

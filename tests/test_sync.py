@@ -18,6 +18,29 @@ def git(cwd, *args):
     return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True).stdout.strip()
 
 
+class SameTokenShapes(unittest.TestCase):
+    """guard.TOKENS and bin/sync's SECRET_TEXT are two copies of one list: each guard shape must match in sync too."""
+
+    def test_every_guard_token_shape_has_a_match_in_sync(self):
+        text = re.search(r"^SECRET_TEXT='(.*)'$", SYNC.read_text(), re.M).group(1)
+        fakes = {   # built by concatenation, so no line of this file looks like a secret to guard or sync
+            "AWS access key": "AKIA" + "Q7WXZ2MN4PRT6VBK",
+            "GitHub token": "ghp_" + "a" * 36,
+            "Anthropic key": "sk-ant-" + "abcdefghijklmnopqrst1234",
+            "OpenAI-style key": "sk-" + "Abcdefgh" * 5,
+            "Stripe live key": "sk" + "_live_" + "Ab3" * 6,
+            "Slack token": "xox" + "b-" + "1234567890-abcdefgh",
+            "Google API key": "AIza" + "Sy" + "0" * 33,
+            "xAI (Grok) key": "xai-" + "Ab3" * 8,
+            "private key": "-----BEGIN " + "RSA " + "PRIVATE KEY-----",
+            "Cloudflare tunnel token": "eyJhIjoi" + "Ab3" * 14,
+        }
+        self.assertEqual(set(fakes), {name for name, _ in guard.TOKENS})
+        for name, rx in guard.TOKENS:
+            self.assertTrue(rx.search(fakes[name]), name)
+            self.assertIsNotNone(re.search(text, fakes[name]), f"{name} is in guard but not in bin/sync SECRET_TEXT")
+
+
 class Workspace(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp()).resolve()

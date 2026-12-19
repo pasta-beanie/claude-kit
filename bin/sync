@@ -39,7 +39,7 @@ SECRET_NAMES='^(\.env(\..*)?|\.dev\.vars(\..*)?|.*\.(pem|key|p12|pfx|keystore)|i
 # Templates of those files, which hold no values.
 SECRET_NAMES_OK='^\.(env|dev\.vars)\.example$'
 # Text that looks like a real key or token.
-SECRET_TEXT='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|sk-ant-[A-Za-z0-9_-]{20,}|sk-(proj-)?[A-Za-z0-9]{32,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|hf_[A-Za-z0-9]{30,}|ya29\.[A-Za-z0-9_-]{20,}|xai-[A-Za-z0-9]{20,}|eyJhIjoi[A-Za-z0-9_-]{40,}'
+SECRET_TEXT='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|sk-ant-[A-Za-z0-9_-]{20,}|sk-(proj-)?[A-Za-z0-9]{32,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|hf_[A-Za-z0-9]{30,}|ya29\.[A-Za-z0-9_-]{20,}|xai-[A-Za-z0-9]{20,}|[sr]k_live_[A-Za-z0-9]{16,}|eyJhIjoi[A-Za-z0-9_-]{40,}'
 # shaped_secret: text on stdin; succeeds when a line holds a secret known only by its shape. The same two rules
 # as kit/guard.py (keep them in step):
 #   a Telegram bot token: 6 to 12 digits, a colon, 30 or more URL-safe characters that are not one repeated letter;
@@ -154,12 +154,12 @@ mid_operation() {
 }
 
 sync_repo() {   # runs inside a subshell, already cd'd into the repo
-  local name="$1" mode="$2" branch upstream dirty out files ahead behind did="" label
+  local name="$1" mode="$2" branch dirty out files ahead behind did="" label
   branch="$(git symbolic-ref --quiet --short HEAD)" || { err "$name" "not on a branch (detached HEAD); left alone"; return; }
   label="$name"; case "$branch" in main|master) ;; *) label="$name [$branch]" ;; esac
   if mid_operation; then err "$label" "already in the middle of a rebase or merge; finish or abort it, then run sync again"; return; fi
   git remote get-url origin >/dev/null 2>&1 || { err "$label" "has no remote called origin"; return; }
-  upstream="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null)" || { err "$label" "branch $branch isn't linked to a branch on GitHub (git push -u origin $branch)"; return; }
+  git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1 || { err "$label" "branch $branch isn't linked to a branch on GitHub (git push -u origin $branch)"; return; }
 
   dirty="$(git status --porcelain | wc -l | tr -d ' ')"
 
@@ -223,7 +223,6 @@ sync_repo() {   # runs inside a subshell, already cd'd into the repo
       return
     fi
   fi
-  behind="$(git rev-list --count "$before..HEAD" 2>/dev/null || echo 0)"
   [ "$(git rev-parse HEAD)" != "$before" ] && [ -z "$did" ] && did="pulled"
   [ "$(git rev-parse HEAD)" != "$before" ] && [ "$did" != pulled ] && did="$did, pulled"
 

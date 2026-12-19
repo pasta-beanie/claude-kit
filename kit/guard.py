@@ -56,7 +56,7 @@ TELEGRAM = re.compile(r"(?<!\d)\d{6,12}:([A-Za-z0-9_-]{30,})")
 BARE_TOKEN = re.compile(r"(?<![A-Za-z0-9_+/.-])[A-Za-z0-9_-]{40,64}(?![A-Za-z0-9_+/=.-])")
 ASSIGN = re.compile(r"""(?i)(?<![a-z])(password|passwd|secret|api[_-]?key|auth[_-]?token|access[_-]?token|client[_-]?secret)\b"""
                     r"""\s*[:=]\s*['"]([^'"\s]{8,})['"]""")
-PLACEHOLDER = re.compile(r"(?i)(x{4,}|your|example|changeme|placeholder|dummy|test|<|\$\{|\{\{|os\.environ|getenv)")
+PLACEHOLDER = re.compile(r"(?i)(x{4,}|your|example|changeme|placeholder|dummy|test|<|\.\.\.|\$\{|\{\{|os\.environ|getenv)")
 
 
 def mask(s: str) -> str:
@@ -84,8 +84,8 @@ def shaped_secrets(line: str) -> list[tuple[str, str]]:
     return found + [(f"a bare token of {len(t)} characters", t) for t in BARE_TOKEN.findall(line) if looks_random(t)]
 
 
-def git(repo: Path, *a, text=True):
-    return run(["git", "-C", str(repo), *a]) if text else None
+def git(repo: Path, *a):
+    return run(["git", "-C", str(repo), *a])
 
 
 def visibility(repo: Path) -> str:
@@ -179,7 +179,8 @@ def check(repo: Path, everything: bool, staged: bool = False) -> tuple[list[str]
             for name, found in shaped_secrets(line):
                 stop.append(f"{f}:{n}: {name} {mask(found)}")
             m = ASSIGN.search(line)
-            if m and not PLACEHOLDER.search(m.group(2)) and not PLACEHOLDER.search(line):
+            # the "..." rule is for the value only: a dotted comment next to a literal must not hide it
+            if m and not PLACEHOLDER.search(m.group(2)) and not PLACEHOLDER.search(line.replace("...", "")):
                 look.append(f"{f}:{n}: {m.group(1)} set to a literal {mask(m.group(2))}")
     if not everything and not staged:
         # A secret committed and removed again is still in the history that a push sends: scan what the commits add.

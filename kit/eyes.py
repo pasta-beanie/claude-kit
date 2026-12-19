@@ -52,7 +52,7 @@ def probe(path: Path) -> dict:
             "size_mb": int(d["format"].get("size", 0)) / 1e6, "bitrate_kbps": int(d["format"].get("bit_rate", 0)) / 1000}
 
 
-def frames(path: Path, w: int, h: int, fps: float | None, start: float, seconds: float | None, rgb=True):
+def frames(path: Path, w: int, h: int, fps: float | None, start: float, seconds: float | None):
     """Frames scaled to w x h as a numpy array (n, h, w, 3) uint8."""
     import numpy as np
     cmd = ["ffmpeg", "-v", "error", "-nostdin"]
