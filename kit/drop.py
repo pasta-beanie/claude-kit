@@ -306,6 +306,12 @@ def pick() -> int:
         if not got:
             return 0  # another pickup is running and will see new items
         done = 0
+        for i in read():   # the lock is ours, so an item still marked working was cut off by a crash or a restart
+            if i["status"] == "working":
+                try:
+                    update(i["id"], status="waiting")
+                except ValueError:   # a bad queue line: the loop below tells Ben
+                    break
         while True:
             waiting = [i for i in read() if i["status"] == "waiting"]
             if not waiting:
@@ -343,10 +349,13 @@ def main(argv: list[str]) -> int:
         print(f"drop: picked up {n}")
         return 0
     if cmd == "list":
-        items = read()[-20:]
+        items, bad = load()
+        items = items[-20:]
         for i in items:
             print(f"{i['at']}  {i['status']:8} {i['kind']:7} {i.get('title') or i['text'][:70]}")
         print(f"drop: {sum(1 for i in read() if i['status'] == 'waiting')} waiting" if items else "drop: the box is empty")
+        if bad:
+            print(f"drop: {bad} line(s) won't read, so pickups are stopped: run `drop repair`")
         return 0
     if cmd == "repair":
         n = repair()

@@ -71,6 +71,22 @@ class DropTest(unittest.TestCase):
                 drop.update("aa", status="done")  # must not rewrite the file and lose the torn line
         self.assertIn('"sta\n', q.read_text())
 
+    def test_a_drop_cut_off_by_a_restart_is_picked_up_again_and_list_names_bad_lines(self):
+        tmp = Path(tempfile.mkdtemp())
+        q = tmp / "q.jsonl"
+        q.write_text(json.dumps({**drop.parse("idea: x"), "status": "working"}) + "\n")
+        with mock.patch.object(drop, "DIR", tmp), mock.patch.object(drop, "QUEUE", q), \
+                mock.patch.object(drop, "IO_LOCK", tmp / "io.lock"), mock.patch.object(drop, "PICK_LOCK", tmp / "p.lock"), \
+                mock.patch.object(drop, "LOG", tmp / "log"), mock.patch.object(drop, "notify") as told, \
+                mock.patch.object(drop, "ask_haiku", return_value={"title": "T", "tell": "L"}), \
+                mock.patch.object(drop, "file_it", return_value=""):
+            self.assertEqual(drop.pick(), 1)
+            told.assert_called_once_with("Filed: L")
+            q.write_text('{"id": "ab", "sta')
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                drop.main(["list"])
+        self.assertIn("drop repair", out.getvalue())
+
     def test_repair_moves_unreadable_lines_aside(self):
         tmp = Path(tempfile.mkdtemp())
         q = tmp / "q.jsonl"

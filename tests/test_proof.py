@@ -37,6 +37,11 @@ class ProofTest(unittest.TestCase):
         fixed = (tmp / "draft.fixed.md").read_text(encoding="utf-8")
         self.assertIn("\n\nSecond paragraph", fixed)
 
+    def test_text_right_under_a_heading_is_counted_and_checked(self):
+        stop, look, stats = proof.check("## Findings\nStudies show 40% of users left the app.")
+        self.assertEqual(stats["words"], 8)
+        self.assertTrue(any("claim without a citation" in l for l in look))
+
     def test_uk_only_draft_with_programme_is_not_called_mixed_spelling(self):
         _, look, _ = proof.check("The programme was a colour study. We organise the centre of the work.")
         self.assertFalse(any("mixed spelling" in l for l in look), look)

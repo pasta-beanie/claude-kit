@@ -101,7 +101,8 @@ def check(text: str) -> tuple[list[str], list[str], dict]:
     if not labels:
         look.append("no Evidence / Speculation labels anywhere")
     # paragraphs: claims without a citation nearby, long sentences
-    paras = [p for p in re.split(r"\n\s*\n", body) if p.strip() and not p.lstrip().startswith(("#", "|", "[^", ">"))]
+    text = re.sub(r"(?m)^#{1,6}\s.*$", "\n", body)     # a heading may sit right on top of its paragraph
+    paras = [p for p in re.split(r"\n\s*\n", text) if p.strip() and not p.lstrip().startswith(("#", "|", "[^", ">"))]
     words = 0
     long_s = []
     units = []
