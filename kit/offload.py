@@ -40,10 +40,12 @@ def drives() -> list[dict]:
     return out
 
 
-def tree(root: Path) -> dict[str, int]:
-    """{relative path: size} for every regular file (symlinks are listed with size -1)."""
+def tree(root: Path, unreadable: list[str] | None = None) -> dict[str, int]:
+    """{relative path: size} for every regular file (symlinks are listed with size -1).
+    A folder Python cannot list is added to unreadable, if given, instead of being skipped silently."""
     files = {}
-    for dirpath, dirnames, filenames in os.walk(root):
+    on_error = (lambda e: unreadable.append(str(e.filename))) if unreadable is not None else None
+    for dirpath, dirnames, filenames in os.walk(root, onerror=on_error):
         for f in filenames:
             p = Path(dirpath) / f
             rel = str(p.relative_to(root))
@@ -61,7 +63,9 @@ def sha(p: Path) -> str:
 
 def verify(src: Path, dst: Path, quick: bool) -> tuple[list[str], dict]:
     problems = []
-    a, b = tree(src), tree(dst)
+    unread = []
+    a, b = tree(src, unread), tree(dst)
+    problems += [f"could not read folder, so its files were not checked: {f}" for f in unread]
     b.pop(".offload-manifest.json", None)
     missing = sorted(set(a) - set(b))
     extra = sorted(set(b) - set(a))

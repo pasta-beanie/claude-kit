@@ -84,7 +84,8 @@ def _run(args: list[str]) -> str | None:
 
 
 def gather() -> tuple[list[str], list[str]]:
-    questions = section(_run(["python3", str(CORTEX)]) or "", "Open questions and decisions")
+    cortex = _run(["python3", str(CORTEX)])
+    questions = section(cortex, "Open questions and decisions") if cortex is not None else ["(cortex could not be read)"]
     listing = _run(["python3", str(JOBS), "list", "--json"])
     try:
         jobs = open_jobs(listing) if listing is not None else None

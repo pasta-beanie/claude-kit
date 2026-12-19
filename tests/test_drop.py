@@ -71,6 +71,20 @@ class DropTest(unittest.TestCase):
                 drop.update("aa", status="done")  # must not rewrite the file and lose the torn line
         self.assertIn('"sta\n', q.read_text())
 
+    def test_repair_moves_unreadable_lines_aside(self):
+        tmp = Path(tempfile.mkdtemp())
+        q = tmp / "q.jsonl"
+        q.write_text('{"id": "aa", "status": "waiting"}\n{"id": "bb", "sta\n')
+        with mock.patch.object(drop, "DIR", tmp), mock.patch.object(drop, "QUEUE", q), \
+                mock.patch.object(drop, "BAD", tmp / "bad.jsonl"), mock.patch.object(drop, "LOG", tmp / "log"), \
+                mock.patch.object(drop, "IO_LOCK", tmp / "io.lock"):
+            self.assertEqual(drop.repair(), 1)
+            self.assertEqual([i["id"] for i in drop.read()], ["aa"])
+            self.assertEqual(drop.load()[1], 0)
+            self.assertIn('"sta\n', (tmp / "bad.jsonl").read_text())
+            drop.update("aa", status="done")  # the queue writes again after the repair
+            self.assertEqual(drop.read()[0]["status"], "done")
+
     def test_new_drop_starts_its_own_line_after_a_torn_append(self):
         tmp = Path(tempfile.mkdtemp())
         q = tmp / "q.jsonl"

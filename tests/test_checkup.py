@@ -38,6 +38,13 @@ class Worktrees(unittest.TestCase):
             self.assertLess(time.time() - checkup.newest_mtime(wt), 86400 * 11)
             self.assertGreater(time.time() - checkup.newest_mtime(wt), 86400 * 9)
 
+    def test_names_folder_before_shell_separators(self):
+        ws = "/Users/ben/Documents/claude"
+        self.assertTrue(checkup._names_folder(ws, "/bin/sh -c cd /Users/ben/Documents/claude&&python3 srv.py"))
+        self.assertTrue(checkup._names_folder(ws, "/usr/bin/env sh -c cd /Users/ben/Documents/claude;python3 srv.py"))
+        self.assertFalse(checkup._names_folder(ws, "node /Users/ben/Documents/claude-old/server.js"))
+        self.assertFalse(checkup._names_folder(ws, "vim /Users/ben/Documents/claude.md"))
+
 
 if __name__ == "__main__":
     unittest.main()

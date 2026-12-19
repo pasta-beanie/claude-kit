@@ -134,7 +134,7 @@ def main(argv=None) -> int:
         if cmd is None:
             print("  !!  can't run sync: no sh found (install Git for Windows, or run `sync` from Git Bash)", flush=True)
             return 1
-        subprocess.call(cmd)
+        return subprocess.call(cmd)  # sync's own exit code: 1 when a push or pull failed
     return 0
 
 

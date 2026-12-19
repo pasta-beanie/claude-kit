@@ -196,7 +196,7 @@ def listening(procs: dict[int, dict]) -> list[dict]:
 
 def _names_folder(folder: str, text: str) -> bool:
     """True when text names the folder or something inside it. A plain substring also matches a sibling like claude-old."""
-    return re.search(re.escape(folder) + r"""(?=[/\\\s"']|$)""", text) is not None
+    return re.search(re.escape(folder) + r"(?![A-Za-z0-9_.-])", text) is not None
 
 
 def workspace_procs(procs: list[dict]) -> list[dict]:

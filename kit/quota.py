@@ -8,13 +8,15 @@ Tested 15 Dec 2026: the stale reading said 57% of the week used; a fresh one sai
   quota              both windows, refreshing a stale reading
   quota --no-refresh only what is on disk
   quota --json
-Exit 0 when Codex has room, 1 when a window is at or above --warn percent (default 80), 2 when no reading exists.
+Exit 0 when Codex has room, 1 when a window is at or above --warn percent (default 80), 2 when no reading exists
+or the newest one is still stale after a refresh (the refresh failed, so the numbers may be out of date).
 """
 import argparse
 import json
 import os
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -72,9 +74,11 @@ def main(argv=None) -> int:
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     got = latest()
+    stale = False
     if not a.no_refresh and (got is None or got[0] > a.max_age * 60):
         refresh()
         got = latest()
+        stale = got is None or got[0] > a.max_age * 60  # the refresh gave no fresh reading
     if got is None:
         print("quota: no Codex reading found")
         return 2
@@ -87,6 +91,9 @@ def main(argv=None) -> int:
         for w in ws:
             when = time.strftime("%a %H:%M", time.localtime(w["resets"])) if w["resets"] else "?"
             print(f"Codex {w['window']:<5} {w['used']:>3}% used, resets {when}{old}")
+    if stale:
+        print("quota: the refresh failed, so this reading is old and does not show current room", file=sys.stderr)
+        return 2
     return 1 if any(w["used"] >= a.warn for w in ws) else 0
 
 

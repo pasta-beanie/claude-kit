@@ -23,6 +23,11 @@ class ProofTest(unittest.TestCase):
         self.assertEqual(proof.fix_dashes("word \u2014 `code`"), "word, `code`")
         self.assertEqual(proof.fix_dashes("word \u2014`code`"), "word, `code`")
 
+    def test_fix_dashes_drops_a_dash_that_opens_a_line(self):
+        self.assertEqual(proof.fix_dashes("Fine.\n\n\u2014 starts para\n"), "Fine.\n\nstarts para\n")
+        self.assertEqual(proof.fix_dashes("Quote.\n\u2014 Ben, 14 Dec 2026\n"), "Quote.\nBen, 14 Dec 2026\n")
+        self.assertEqual(proof.fix_dashes("A \u2014 B and\n\u2014 line start\n"), "A, B and\nline start\n")
+
     def test_fix_dashes_file_output(self):
         tmp = Path(tempfile.mkdtemp())
         draft = tmp / "draft.md"

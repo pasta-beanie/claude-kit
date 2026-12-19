@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 
 from kit import call
 
@@ -35,6 +36,11 @@ class CallTest(unittest.TestCase):
 
     def test_failed_command_is_not_an_empty_board(self):
         self.assertIsNone(call._run(["python3", "-c", "import sys; sys.exit(3)"]))
+
+    def test_failed_cortex_is_not_an_empty_question_list(self):
+        with mock.patch.object(call, "_run", side_effect=[None, "[]"]):
+            questions, _ = call.gather()
+        self.assertEqual(questions, ["(cortex could not be read)"])
 
     def test_sheet_and_caption(self):
         sheet = call.build_sheet("voice calls", ["q1"], [], "15 Dec")

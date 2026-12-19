@@ -40,6 +40,7 @@ def _dashes(part: str, last: bool) -> str:
     # A dash ends a line only when the next character is a newline in the real text. Before a code span
     # (last=False) the segment ends early, so the dash must become a comma, not vanish.
     end = r"(?=\n|\Z)" if last else r"(?=\n)"
+    part = re.sub(r"(?<=\n)[ \t]*—[ \t]*", "", part)    # a dash that opens a line just goes (no leading comma)
     part = re.sub(r"[ \t]*—[ \t]*" + end, "", part)     # a dash at a line end just goes
     return re.sub(r"[ \t]*—[ \t]*", ", ", part)
 

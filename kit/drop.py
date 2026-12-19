@@ -34,6 +34,7 @@ from pathlib import Path
 HOME = Path.home()
 DIR = HOME / ".claude" / "agent-os"
 QUEUE = DIR / "drops.jsonl"
+BAD = DIR / "drops.bad.jsonl"  # unreadable queue lines, moved aside by `drop repair`
 IO_LOCK = DIR / "drops.io.lock"
 PICK_LOCK = DIR / "drops.pick.lock"
 LOG = DIR / "drops.log"
@@ -199,7 +200,7 @@ def update(item_id: str, **fields) -> None:
         items, bad = load()
         if bad:  # rewriting from the readable lines would delete the unreadable ones
             log(f"{bad} unreadable queue line(s); not rewriting the queue")
-            raise ValueError(f"the queue has {bad} unreadable line(s); fix {QUEUE.name} by hand")
+            raise ValueError(f"the queue has {bad} unreadable line(s); run `drop repair` to move them aside")
         for i in items:
             if i["id"] == item_id:
                 i.update(fields)
@@ -207,6 +208,35 @@ def update(item_id: str, **fields) -> None:
         tmp.write_text("".join(json.dumps(i) + "\n" for i in items))
         os.chmod(tmp, 0o600)
         tmp.replace(QUEUE)
+
+
+def repair() -> int:
+    """Move unreadable queue lines to drops.bad.jsonl and keep the readable ones. Deletes nothing."""
+    with locked(IO_LOCK):
+        try:
+            lines = QUEUE.read_text().splitlines()
+        except OSError:
+            return 0
+        good, bad = [], []
+        for l in lines:
+            if not l.strip():
+                continue
+            try:
+                json.loads(l)
+                good.append(l)
+            except ValueError:
+                bad.append(l)
+        if not bad:
+            return 0
+        with BAD.open("a") as f:
+            f.write("".join(b + "\n" for b in bad))
+        os.chmod(BAD, 0o600)
+        tmp = QUEUE.with_suffix(".tmp")
+        tmp.write_text("".join(g + "\n" for g in good))
+        os.chmod(tmp, 0o600)
+        tmp.replace(QUEUE)
+        log(f"moved {len(bad)} unreadable queue line(s) to {BAD.name}")
+        return len(bad)
 
 
 def kick() -> None:
@@ -318,6 +348,10 @@ def main(argv: list[str]) -> int:
             print(f"{i['at']}  {i['status']:8} {i['kind']:7} {i.get('title') or i['text'][:70]}")
         print(f"drop: {sum(1 for i in read() if i['status'] == 'waiting')} waiting" if items else "drop: the box is empty")
         return 0
+    if cmd == "repair":
+        n = repair()
+        print(f"drop: moved {n} unreadable line(s) to {BAD.name}; nothing deleted")
+        return 0
     if cmd == "retry":
         failed = [i for i in read() if i["status"] in ("failed", "working")]
         try:
@@ -340,7 +374,7 @@ def main(argv: list[str]) -> int:
     kick()
     if bad:  # the pickup will refuse and message the phone; don't claim it will file this
         print(f"drop: got it ({item['kind']}), but {bad} line(s) in {QUEUE.name} won't read, so the pickup "
-              f"stops until that file is fixed by hand. It will message your phone.")
+              f"stops until `drop repair` moves them aside. It will message your phone.")
     else:
         print(f"drop: got it ({item['kind']}). {n} waiting; the pickup has started and will message your phone.")
     return 0

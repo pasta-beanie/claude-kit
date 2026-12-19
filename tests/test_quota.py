@@ -27,6 +27,21 @@ class Quota(unittest.TestCase):
             self.assertLess(age, 60)
             self.assertEqual([(w["window"], w["used"]) for w in quota.windows(got)], [("5 h", 32), ("week", 83)])
 
+    def test_stale_reading_after_failed_refresh_is_not_room(self):
+        import contextlib
+        import io
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            old = Path(d, "2026/12/13/a.jsonl"); old.parent.mkdir(parents=True); old.write_text(
+                line({"used_percent": 57.0, "window_minutes": 10080, "resets_at": 3}, None) + "\n")
+            os.utime(old, (time.time() - 2 * 86400,) * 2)
+            real_latest = quota.latest
+            out = io.StringIO()
+            with mock.patch.object(quota, "latest", lambda: real_latest(Path(d))), mock.patch.object(quota, "refresh"), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(quota.main(["--json"]), 2)
+            self.assertEqual(json.loads(out.getvalue())["family"], "codex")
+
     def test_no_reading(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertIsNone(quota.latest(Path(d)))

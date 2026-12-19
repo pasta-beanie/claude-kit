@@ -114,3 +114,16 @@ class StateTest(unittest.TestCase):
             self.assertEqual(api.call_args[0][1:3], ("getUpdates", {"offset": -1}))
         with mock.patch.object(listen, "api", return_value={"result": []}):
             self.assertEqual(listen.skip_to_newest("tok"), {})
+
+    def test_damaged_state_tells_ben_the_skipped_message_must_be_resent(self):
+        from unittest import mock
+        with mock.patch.object(listen, "config", return_value=("tok", BEN)), \
+                mock.patch.object(listen, "load_state", return_value=None), \
+                mock.patch.object(listen, "skip_to_newest", return_value={"offset": 10}), \
+                mock.patch.object(listen, "save_state"), mock.patch.object(listen, "log"), \
+                mock.patch.object(listen, "say") as say, \
+                mock.patch.object(listen, "api", side_effect=SystemExit):
+            with self.assertRaises(SystemExit):
+                listen.run()
+        say.assert_called_once()
+        self.assertIn("send it again", say.call_args[0][2])

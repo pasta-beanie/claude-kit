@@ -266,6 +266,8 @@ def run() -> int:
             state = skip_to_newest(token)
             save_state(state)
             log("listen state was damaged; kept aside, skipped the old updates")
+            if state:  # the newest pending message was passed over unread: Ben has to send it again
+                say(token, chat, "My listener state was damaged, so I skipped your last message without reading it. Please send it again.")
         except Exception as e:
             log(f"skip failed ({type(e).__name__}), retrying in 15 s")
             time.sleep(15)

@@ -49,6 +49,11 @@ class BrainReminderTests(unittest.TestCase):
             wrapup.main(["/nonexistent", "--sync"])
             call.assert_called_once_with(wrapup.sync_command())
 
+    def test_failed_sync_makes_wrapup_exit_nonzero(self):
+        with mock.patch("kit.wrapup.brain_inbox", return_value=""), mock.patch("kit.wrapup.subprocess.call", return_value=1), \
+                mock.patch("kit.wrapup.sync_command", return_value=["sync"]), redirect_stdout(io.StringIO()):
+            self.assertEqual(wrapup.main(["/nonexistent", "--sync"]), 1)
+
     def test_sync_script_runs_directly_off_windows(self):
         with mock.patch("kit.wrapup.os.name", "posix"):
             self.assertEqual(wrapup.sync_command(), [str(wrapup.KIT / "bin" / "sync")])
