@@ -255,7 +255,7 @@ sync_repo() {   # runs inside a subshell, already cd'd into the repo
 }
 
 # --- Find every repo: the workspace itself, plus every .git below it. ---
-REPOS="$( { echo "."; find . -mindepth 2 \( -name node_modules -o -name .venv -o -name venv -o -name site-packages \) -prune -o -name .git -print -prune 2>/dev/null | sed 's|^\./||; s|/\.git$||' | sort; } )"
+REPOS="$( { echo "."; find . -mindepth 2 \( -name node_modules -o -name .venv -o -name venv -o -name site-packages -o -path '*/.claude/worktrees' \) -prune -o -name .git -print -prune 2>/dev/null | sed 's|^\./||; s|/\.git$||' | sort; } )"
 
 [ "$DRY" = 1 ] && echo "sync --dry-run on $HOST: nothing will be committed or pushed"
 RESULTS="$(mktemp 2>/dev/null || echo "${TMPDIR:-/tmp}/sync.$$")"
