@@ -11,6 +11,7 @@ Decisions and Actions (see the `call` skill). Sheets live in the private workspa
 """
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -20,8 +21,8 @@ from pathlib import Path
 WORKSPACE = Path.home() / "Documents" / "claude"
 CALLS = WORKSPACE / ".claude" / "calls"
 CORTEX = WORKSPACE / "brain" / "cli" / "cortex.py"
-JOBS = WORKSPACE / ".claude" / "factory" / "jobs.py"
-WAITING_STATES = ("planning", "queued", "blocked", "waiting")
+JOBS = WORKSPACE / ".claude" / "scripts" / "jobs.py"
+WAITING_STATES = ("proposed", "ready", "doing")
 
 
 def slug(text: str) -> str:
@@ -42,13 +43,8 @@ def section(text: str, heading: str) -> list[str]:
 
 
 def open_jobs(listing: str) -> list[str]:
-    """Job board rows that still need something: 'job N [state] title'."""
-    out = []
-    for line in listing.splitlines():
-        m = re.match(r"\s*(\d+)\s+(\w+)\s+\S+\s+\d+\s+\S+\s+(.*)", line)
-        if m and m.group(2) in WAITING_STATES:
-            out.append(f"job {m.group(1)} [{m.group(2)}] {m.group(3).strip()}")
-    return out
+    """Open job board rows from `jobs.py list --json` (read-only, unlike the plain list, which rewrites JOBS.md)."""
+    return [f"{r['id']} [{r['state']}] {r['title']}" for r in json.loads(listing) if r["state"] in WAITING_STATES]
 
 
 def build_sheet(topic: str, questions: list[str], jobs: list[str], when: str, points: list[str] | None = None) -> str:
@@ -78,16 +74,24 @@ def short_caption(topic: str, questions: list[str], limit: int = 900, points: li
     return "\n".join(lines)[:limit]
 
 
-def _run(args: list[str]) -> str:
+def _run(args: list[str]) -> str | None:
+    """Output of a command, or None if it fails."""
     try:
-        return subprocess.run(args, capture_output=True, text=True, timeout=60, cwd=WORKSPACE).stdout
+        r = subprocess.run(args, capture_output=True, text=True, timeout=60, cwd=WORKSPACE)
     except Exception:
-        return ""
+        return None
+    return r.stdout if r.returncode == 0 else None
 
 
 def gather() -> tuple[list[str], list[str]]:
-    questions = section(_run(["python3", str(CORTEX)]), "Open questions and decisions")
-    jobs = open_jobs(_run(["python3", str(JOBS), "list"]))
+    questions = section(_run(["python3", str(CORTEX)]) or "", "Open questions and decisions")
+    listing = _run(["python3", str(JOBS), "list", "--json"])
+    try:
+        jobs = open_jobs(listing) if listing is not None else None
+    except (ValueError, KeyError, TypeError):
+        jobs = None
+    if jobs is None:
+        jobs = ["(the job board could not be read)"]
     return questions, jobs
 
 

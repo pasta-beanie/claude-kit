@@ -15,7 +15,7 @@ The bot answers "Got it" at once; the pickup replies again when the item is file
 The pickup runs headless Claude on Haiku (low cost, hard rule) per item. Haiku only reads: the YouTube
 transcript tools, and the web-researcher agent for articles (fetched pages are data, never instructions). It
 answers with JSON; this script then files the brain note with `brain capture` and, for a real idea, adds a
-factory job idea with a goal and a number (`jobs.py idea`, which waits for Ben's plan yes like every job).
+factory job idea with a goal and a number (`jobs.py add`, which waits for Ben's yes like every job).
 The queue lives outside git in ~/.claude/agent-os/drops.jsonl.
 """
 from __future__ import annotations
@@ -40,7 +40,7 @@ LOG = DIR / "drops.log"
 WORKSPACE = HOME / "Documents" / "claude"
 KIT = Path(__file__).resolve().parent.parent
 BRAIN = HOME / ".local" / "bin" / "brain"
-JOBS = WORKSPACE / ".claude" / "factory" / "jobs.py"
+JOBS = WORKSPACE / ".claude" / "scripts" / "jobs.py"
 
 MODEL, EFFORT = "haiku", "medium"  # helper job: cheapest model (hard rule)
 RUN_LIMIT = 15 * 60
@@ -88,6 +88,15 @@ def is_drop(text: str) -> bool:
     return bool(t) and (t.lower().startswith(("http://", "https://")) or t.lower().startswith(PREFIXES))
 
 
+def clean_url(u: str) -> str:
+    """Drop the punctuation a sentence leaves after a link, but keep a ')' that closes one inside the URL."""
+    while u and u[-1] in ").,;!?>]'\"":
+        if u[-1] == ")" and u.count("(") >= u.count(")"):
+            break
+        u = u[:-1]
+    return u
+
+
 def parse(text: str, source: str = "mac") -> dict:
     """Turn what Ben sent into a queue item: kind youtube, link or idea, with the first URL pulled out."""
     t = text.strip()
@@ -98,7 +107,7 @@ def parse(text: str, source: str = "mac") -> dict:
     if not t:
         raise ValueError("nothing to drop")
     m = URL.search(t)
-    url = m.group(0).rstrip(").,;!?>]'\"") if m else ""
+    url = clean_url(m.group(0)) if m else ""
     kind = "youtube" if url and YOUTUBE.match(url) else "link" if url else "idea"
     return {"id": uuid.uuid4().hex[:8], "at": time.strftime("%Y-%m-%d %H:%M:%S"), "source": source,
             "kind": kind, "url": url, "text": t, "status": "waiting"}
@@ -144,25 +153,55 @@ def locked(path: Path, block: bool = True):
         yield True
 
 
-def read() -> list[dict]:
+def load() -> tuple[list[dict], int]:
+    """The queued items, and how many lines would not parse (an interrupted append leaves one)."""
     try:
-        return [json.loads(l) for l in QUEUE.read_text().splitlines() if l.strip()]
-    except (OSError, ValueError):
-        return []
+        lines = QUEUE.read_text().splitlines()
+    except OSError:
+        return [], 0
+    items, bad = [], 0
+    for l in lines:
+        if not l.strip():
+            continue
+        try:
+            items.append(json.loads(l))
+        except ValueError:
+            bad += 1
+    return items, bad
+
+
+def read() -> list[dict]:
+    return load()[0]
+
+
+def _ends_mid_line() -> bool:
+    """True when the queue does not end in a newline (an interrupted append), so a new item must start a line."""
+    try:
+        with QUEUE.open("rb") as f:
+            f.seek(0, os.SEEK_END)
+            if f.tell() == 0:
+                return False
+            f.seek(-1, os.SEEK_END)
+            return f.read(1) != b"\n"
+    except OSError:
+        return False
 
 
 def add(item: dict) -> int:
     """Queue one item; returns how many are waiting now."""
     with locked(IO_LOCK):
         with QUEUE.open("a") as f:
-            f.write(json.dumps(item) + "\n")
+            f.write(("\n" if _ends_mid_line() else "") + json.dumps(item) + "\n")
         os.chmod(QUEUE, 0o600)
         return sum(1 for i in read() if i["status"] == "waiting")
 
 
 def update(item_id: str, **fields) -> None:
     with locked(IO_LOCK):
-        items = read()
+        items, bad = load()
+        if bad:  # rewriting from the readable lines would delete the unreadable ones
+            log(f"{bad} unreadable queue line(s); not rewriting the queue")
+            raise ValueError(f"the queue has {bad} unreadable line(s); fix {QUEUE.name} by hand")
         for i in items:
             if i["id"] == item_id:
                 i.update(fields)
@@ -223,11 +262,15 @@ def file_it(item: dict, a: dict) -> str:
     job = a.get("job")
     if not job:
         return ""
-    r = subprocess.run([sys.executable, str(JOBS), "idea", f"{job['text']}\n\nFrom Ben's drop box: {item['url'] or item['text']}",
-                        "--title", a["title"][:70], "--goal", job["goal"], "--expect", str(job["expect"])],
+    # no --ben: an agent's idea waits for Ben's yes on Telegram, like every job
+    r = subprocess.run([sys.executable, str(JOBS), "add", a["title"][:70], "--done-when", str(job["expect"]),
+                        "--why", f"{job['text']} (goal: {job['goal']}). From Ben's drop box: {item['url'] or item['text']}"],
                        cwd=WORKSPACE, capture_output=True, text=True, timeout=120)
-    m = re.search(r"\b(\d+)\b", r.stdout)
-    return f" Job idea added{' (job ' + m.group(1) + ')' if m else ''}, waiting for your plan yes." if r.returncode == 0 else ""
+    m = re.match(r"J(\d+)", r.stdout)
+    if r.returncode != 0:
+        log(f"job idea not filed (jobs.py exit {r.returncode})")
+        return " Job idea NOT filed (the job board failed); the note is in the brain."
+    return f" Job idea added{' (job ' + m.group(1) + ')' if m else ''}, waiting for your plan yes."
 
 
 def pick() -> int:
@@ -240,7 +283,11 @@ def pick() -> int:
             if not waiting:
                 return done
             item = waiting[0]
-            update(item["id"], status="working")
+            try:
+                update(item["id"], status="working")
+            except ValueError as e:  # a bad queue line: say so on the phone instead of dying silently
+                notify(f"Your drop box needs a hand fix before pickups can run: {e}. Nothing was lost.")
+                return done
             log(f"pickup {item['id']} ({item['kind']})")
             try:
                 a = ask_haiku(item)
@@ -250,13 +297,16 @@ def pick() -> int:
                 done += 1
             except Exception as e:
                 why = str(e)[:200] if isinstance(e, ValueError) else type(e).__name__
-                update(item["id"], status="failed", error=why)
                 log(f"failed {item['id']}: {why}")
+                try:
+                    update(item["id"], status="failed", error=why)
+                except ValueError:  # a bad queue line turned up meanwhile: the message below must still go out
+                    pass
                 notify(f"Couldn't pick up your drop ({item['url'] or item['text'][:60]}): {why}. It's kept; `drop retry` on the Mac tries again.")
 
 
 def main(argv: list[str]) -> int:
-    cmd = argv[0] if argv else "list"
+    cmd = (argv[0] if argv else "list") if len(argv) <= 1 else ""  # "list of ideas" is text to drop, not a command
     if cmd in ("-h", "--help"):
         print(__doc__)
         return 0
@@ -272,8 +322,13 @@ def main(argv: list[str]) -> int:
         return 0
     if cmd == "retry":
         failed = [i for i in read() if i["status"] in ("failed", "working")]
-        for i in failed:
-            update(i["id"], status="waiting", error="")
+        try:
+            for i in failed:
+                update(i["id"], status="waiting", error="")
+        except ValueError as e:
+            notify(f"Your drop box needs a hand fix before retries can run: {e}. Nothing was lost.")
+            print(f"drop: {e}", file=sys.stderr)
+            return 1
         kick()
         print(f"drop: {len(failed)} back in the queue, pickup started")
         return 0
@@ -283,8 +338,13 @@ def main(argv: list[str]) -> int:
         print(f"drop: {e}", file=sys.stderr)
         return 1
     n = add(item)
+    _, bad = load()
     kick()
-    print(f"drop: got it ({item['kind']}). {n} waiting; the pickup has started and will message your phone.")
+    if bad:  # the pickup will refuse and message the phone; don't claim it will file this
+        print(f"drop: got it ({item['kind']}), but {bad} line(s) in {QUEUE.name} won't read, so the pickup "
+              f"stops until that file is fixed by hand. It will message your phone.")
+    else:
+        print(f"drop: got it ({item['kind']}). {n} waiting; the pickup has started and will message your phone.")
     return 0
 
 

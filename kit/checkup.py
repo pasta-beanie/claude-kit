@@ -17,7 +17,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from .common import WORKSPACE, human, run, short
+from .common import WORKSPACE, human, inside_workspace, run, short
 
 WINDOWS = os.name == "nt"
 
@@ -194,6 +194,11 @@ def listening(procs: dict[int, dict]) -> list[dict]:
     return sorted(rows, key=lambda r: (r["port"] if isinstance(r["port"], int) else 1 << 20))
 
 
+def _names_folder(folder: str, text: str) -> bool:
+    """True when text names the folder or something inside it. A plain substring also matches a sibling like claude-old."""
+    return re.search(re.escape(folder) + r"""(?=[/\\\s"']|$)""", text) is not None
+
+
 def workspace_procs(procs: list[dict]) -> list[dict]:
     ws = str(WORKSPACE)
     me = os.getpid()
@@ -203,10 +208,10 @@ def workspace_procs(procs: list[dict]) -> list[dict]:
             continue
         args = p["args"]
         if WINDOWS:  # paths turn up with either slash and any case
-            hit = ws.replace("\\", "/").lower() in args.replace("\\", "/").lower()
+            hit = _names_folder(ws.replace("\\", "/").lower(), args.replace("\\", "/").lower())
             shell = p["name"].lower() in ("bash.exe", "sh.exe", "powershell.exe", "pwsh.exe", "cmd.exe", "conhost.exe")
         else:
-            hit = ws in args
+            hit = _names_folder(ws, args)
             shell = args.startswith(("/bin/zsh", "zsh", "/bin/bash", "bash", "-zsh"))
         if hit and not shell:
             out.append(p)
@@ -273,7 +278,7 @@ def report(S: dict) -> str:
     L.append("\nListening on ports")
     for r in S["listening"]:
         where = r["cwd"] or "?"
-        if where.startswith(str(WORKSPACE)):
+        if inside_workspace(where):
             where = "workspace/" + str(Path(where).relative_to(WORKSPACE))
         L.append(f"  {r['port']:>6}  pid {r['pid']:<6} {r['command'][:14]:<14} up {r['running'] or '?':<11} {where}")
     if not S["listening"]:

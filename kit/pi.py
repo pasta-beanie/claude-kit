@@ -118,8 +118,11 @@ def gather() -> dict:
         if mac and mac != repo[0]:
             n = run(["git", "-C", str(MAC_REPO), "rev-list", "--count", f"{repo[0]}..origin/main"]).strip()
             R["repo_behind"] = int(n) if n.isdigit() else None
+            n = run(["git", "-C", str(MAC_REPO), "rev-list", "--count", f"origin/main..{repo[0]}"]).strip()
+            R["repo_ahead"] = int(n) if n.isdigit() else None   # 0 behind but not the same commit: the Pi is ahead
         else:
             R["repo_behind"] = 0 if mac else None
+            R["repo_ahead"] = 0 if mac else None
     log = S.get("log", [])
     if log:
         R["log_age_min"] = (time.time() - int(log[0])) / 60 if log[0].isdigit() else None
@@ -167,9 +170,12 @@ def report(R: dict) -> str:
         L.append("  failed units: " + ", ".join(R["failed"]))
         warn.append(f"{len(R['failed'])} failed unit(s)")
     if "repo_head" in R:
-        b = R.get("repo_behind")
+        b, ahead = R.get("repo_behind"), R.get("repo_ahead")
         L.append(f"\nsonic-bin on the Pi: {R['repo_head'][:7]} ({R['repo_age']})"
-                 + (", same as the Mac's origin/main" if b == 0 else f", {b} commit(s) behind the Mac's origin/main" if b else "")
+                 + (", same as the Mac's origin/main" if b == 0 and ahead == 0 else
+                    f", {ahead} commit(s) ahead of the Mac's origin/main" if b == 0 and ahead else
+                    f", {b} commit(s) behind and {ahead} ahead of the Mac's origin/main (diverged)" if b and ahead else
+                    f", {b} commit(s) behind the Mac's origin/main" if b else "")
                  + (f", {R['repo_dirty']} local change(s)" if R["repo_dirty"] else ""))
         if b:
             warn.append(f"the Pi's sonic-bin is {b} behind main (deploying is a separate step)")

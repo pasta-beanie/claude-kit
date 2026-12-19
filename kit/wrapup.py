@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 from . import checkup, guard, repos
-from .common import WORKSPACE, human, run
+from .common import WORKSPACE, human, inside_workspace, run
 from .space import du, free_gb
 
 KIT = Path(__file__).resolve().parents[1]
@@ -43,6 +43,12 @@ def brain_inbox() -> str:
         return ""
     out = run(["brain", "status", "--count"], timeout=5).strip()
     return out if out.isdigit() else ""
+
+
+def off_github(repo: Path) -> int:
+    """Commits on this branch that no remote branch has (the same range guard.unpushed uses)."""
+    n = run(["git", "-C", str(repo), "rev-list", "--count", "HEAD", "--not", "--remotes"]).strip()
+    return int(n) if n.isdigit() else 0
 
 
 def main(argv=None) -> int:
@@ -71,7 +77,13 @@ def main(argv=None) -> int:
             if s.get("ahead"):
                 line(False, f"{s['ahead']} commit(s) not pushed")
             elif s["remote"]:
-                line(True, "everything committed is pushed" if "ahead" in s else "no upstream to compare with")
+                if "ahead" in s:
+                    line(True, "everything committed is pushed")
+                elif any(i.endswith("has no upstream") for i in s["issues"]) and off_github(repo):
+                    line(False, f"branch {s['branch']} has no upstream, so its commits are not on GitHub "
+                                f"(git push -u origin {s['branch']})")
+                else:
+                    line(True, "no upstream to compare with")
             else:
                 line(False, "no remote")
         stop, look, what, vis, n = guard.check(repo, False)
@@ -83,7 +95,7 @@ def main(argv=None) -> int:
 
     procs = checkup.processes()
     ws = checkup.workspace_procs(procs)
-    listen = [r for r in checkup.listening({p["pid"]: p for p in procs}) if (r["cwd"] or "").startswith(str(WORKSPACE))
+    listen = [r for r in checkup.listening({p["pid"]: p for p in procs}) if inside_workspace(r["cwd"])
               and r["command"] not in ("claude", "Claude")]
     L.append("\nStill running from the workspace")
     if not ws and not listen:

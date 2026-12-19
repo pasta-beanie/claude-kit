@@ -78,6 +78,9 @@ def from_wav(path: str) -> Capture:
     sr, x = wavfile.read(path)
     if x.dtype.kind == "i":
         x = x.astype(np.float32) / np.iinfo(x.dtype).max
+    elif x.dtype.kind == "u":                   # 8-bit WAV: unsigned, centred on 128
+        half = 2 ** (8 * x.dtype.itemsize - 1)
+        x = (x.astype(np.float32) - half) / half
     x = np.asarray(x, np.float32)
     if x.ndim == 1:
         x = np.column_stack([x, x])

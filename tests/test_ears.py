@@ -139,6 +139,13 @@ class TestKnownSignals(unittest.TestCase):
         b = fx.analyse(stereo(change), SR)["summary"]["structure"]["boundaries"]
         self.assertTrue(any(abs(x - 6.0) <= 0.5 for x in b))
 
+    def test_silence_still_gets_its_summary_sentences(self):
+        from ears import describe
+        from ears.capture import Capture
+        cap = Capture(np.zeros((2 * SR, 2), np.float32), SR, "file", "silent")
+        F = fx.analyse(cap.audio, cap.sr)
+        self.assertTrue(describe.bullets(F, cap))
+
 
 class TestS4Measures(unittest.TestCase):
     """The s4 measures in analyse()'s summary (docs/ears.md)."""
@@ -250,6 +257,41 @@ class TestFilesAndSessions(unittest.TestCase):
             self.assertAlmostEqual(cap.seconds, 5.0, places=2)
             F = fx.analyse(cap.audio, cap.sr)
             self.assertAlmostEqual(F["summary"]["rhythm"]["per_second"], 4.0, delta=0.3)
+
+    def test_eight_bit_unsigned_wav_reads_at_its_true_level(self):
+        from scipy.io import wavfile
+        from ears.capture import from_wav
+        u8 = np.round(sine(440, 1.0, 0.5) * 127 + 128).astype(np.uint8)
+        wav = self.dir / "tone8.wav"
+        wavfile.write(wav, SR, np.column_stack([u8, u8]))
+        cap = from_wav(str(wav))
+        self.assertAlmostEqual(float(np.abs(cap.audio).max()), 0.5, delta=0.02)
+
+    def test_an_ambiguous_session_name_is_refused(self):
+        from ears import session
+        for name in ("20261120-120000_take", "20261121-120000_take"):
+            (session.SESSIONS / name).mkdir(parents=True)
+            (session.SESSIONS / name / "features.json").write_text("{}")
+        with self.assertRaises(SystemExit):
+            session.resolve("take")
+        self.assertEqual(session.resolve("20261121").name, "20261121-120000_take")
+
+    def test_a_full_session_name_resolves_to_its_own_folder_even_with_a_suffixed_twin(self):
+        from ears import session
+        for name in ("20261122-120000_twin", "20261122-120000_twin-2"):
+            (session.SESSIONS / name).mkdir(parents=True)
+            (session.SESSIONS / name / "features.json").write_text("{}")
+        self.assertEqual(session.resolve("20261122-120000_twin").name, "20261122-120000_twin")
+        self.assertEqual(session.resolve("20261122-120000_twin-2").name, "20261122-120000_twin-2")
+
+    def test_keep_says_so_when_the_audio_is_already_pruned(self):
+        from ears import session
+        from ears.__main__ import main
+        d = session.SESSIONS / "20200103-000000_pruned"
+        d.mkdir(parents=True)
+        (d / "features.json").write_text("{}")
+        self.assertEqual(main(["keep", "pruned"]), 1)
+        self.assertFalse((d / "keep").exists())
 
     def test_session_files_and_compare(self):
         from ears import session, compare as cmp

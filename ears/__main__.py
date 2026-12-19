@@ -70,6 +70,9 @@ def main(argv=None):
     if args.cmd == "keep":
         from .session import resolve
         d = resolve(args.ref)
+        if not (d / "audio.wav").exists():
+            print(f"ears: {d.name} has no audio left to keep (it was pruned)")
+            return 1
         (d / "keep").write_text("kept\n")
         print(f"ears: {d.name} keeps its audio")
         return 0

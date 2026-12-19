@@ -114,10 +114,15 @@ def resolve(ref: str) -> Path:
         return all_s[-1]
     if ref in ("previous", "prev"):
         return all_s[-2] if len(all_s) > 1 else all_s[-1]
+    exact = [d for d in all_s if d.name == ref]
+    if exact:
+        return exact[0]
     hits = [d for d in all_s if ref in d.name]
     if not hits:
         raise SystemExit(f"no session matching {ref!r}")
-    return hits[-1]
+    if len(hits) > 1:
+        raise SystemExit(f"{ref!r} matches {len(hits)} sessions ({', '.join(d.name for d in hits)}); use a longer part")
+    return hits[0]
 
 
 def protected(names, root: Path | None = None) -> set[str]:

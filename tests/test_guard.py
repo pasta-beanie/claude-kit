@@ -93,10 +93,36 @@ class NoSecretsShipped(unittest.TestCase):
         self.assertEqual(stop, [])
         self.assertEqual(guard.main(["--staged", str(repo)]), 0)
 
+    def test_a_literal_under_a_prefixed_name_is_looked_at(self):
+        """CLOUDFLARE_API_KEY and DB_PASSWORD hold secrets too: the keyword follows an underscore."""
+        key, pw = "q9Xk2mP7" + "vR4tL8wN", "hunter2" + "Secret9"   # built at run time, like the other fakes
+        repo = repo_with({"env.py": f'CLOUDFLARE_API_KEY = "{key}"\nDB_PASSWORD = "{pw}"\n'})
+        _, look, *_ = check(repo, False, staged=True)
+        self.assertTrue(any(s.startswith("env.py:1: API_KEY set to a literal") for s in look), look)
+        self.assertTrue(any(s.startswith("env.py:2: PASSWORD set to a literal") for s in look), look)
+
     def test_wrangler_state_is_called_out_as_junk(self):
         repo = repo_with({".wrangler/state/v3/d1/db.sqlite": "x\n"})
         _, look, *_ = check(repo, False, staged=True)
         self.assertTrue(any("belongs in .gitignore" in s for s in look), look)
+
+
+class History(unittest.TestCase):
+    def test_a_secret_committed_then_removed_is_still_stopped(self):
+        """The unpushed commits still carry it: the push sends the history, not only the last version of each file."""
+        repo = Path(tempfile.mkdtemp())
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+
+        def commit(text):
+            (repo / "config.txt").write_text(text)
+            subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+            subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "c"],
+                           check=True)
+
+        commit(f'aws = "{"AKIA" + "Q7WXZ2MN4PRT6VBK"}"\n')
+        commit('aws = "removed"\n')
+        stop, *_ = check(repo, False)
+        self.assertTrue(any(s.startswith("an unpushed commit: AWS access key") for s in stop), stop)
 
 
 if __name__ == "__main__":

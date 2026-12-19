@@ -1,5 +1,6 @@
 """sync's own secret check (bin/sync, plain bash): the same shapes guard stops, on a throwaway workspace."""
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -8,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from kit import guard
-from tests.test_guard import FAKE_SERVICE, FAKE_TELEGRAM, HARMLESS, LEAKS
+from tests.test_guard import FAKE_SERVICE, FAKE_TELEGRAM, HARMLESS, LEAKS, URLSAFE
 
 SYNC = Path(__file__).resolve().parent.parent / "bin" / "sync"
 
@@ -77,6 +78,15 @@ class Workspace(unittest.TestCase):
                 self.assertNotIn(FAKE_TELEGRAM, out)
                 self.assertNotIn(FAKE_SERVICE, out)
                 (self.ws / name).unlink()
+
+    def test_refuses_a_cloudflare_tunnel_token(self):
+        """About 170 characters, so past the bare-token shape: only the eyJhIjoi prefix rule catches it."""
+        token = "eyJhIjoi" + "".join(random.Random(5).choices(URLSAFE, k=170))
+        (self.ws / "tunnel.sh").write_text(f"cloudflared tunnel run --token {token}\n")
+        code, out = self.sync()
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("refused to commit", out)
+        self.assertNotIn(token, out)
 
     def test_refuses_to_push_a_hand_made_commit_with_a_token(self):
         (self.ws / "bot.ts").write_text(f'const T = "{FAKE_TELEGRAM}";\n')

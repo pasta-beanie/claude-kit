@@ -41,8 +41,9 @@ def measure(path: Path, lufs: float = -14, tp: float = -1, lra: float = 20) -> d
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="loud", description=__doc__.split("\n")[0])
     ap.add_argument("file", nargs="?")
-    ap.add_argument("--for", dest="target", choices=sorted(TARGETS))
-    ap.add_argument("--lufs", type=float)
+    group = ap.add_mutually_exclusive_group()   # a preset and a number would fight: --for picks its own target
+    group.add_argument("--for", dest="target", choices=sorted(TARGETS))
+    group.add_argument("--lufs", type=float)
     ap.add_argument("--tp", type=float, default=None)
     ap.add_argument("--targets", action="store_true")
     a = ap.parse_args(argv)

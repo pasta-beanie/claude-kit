@@ -59,7 +59,7 @@ def bullets(F: dict, cap) -> list[str]:
     bands = sp["bands_share"]
     top = max(bands, key=bands.get)
     out.append(f"**Spectrum**: brightness (median centroid) {_hz(sp['centroid_median_hz'])}, 85% rolloff {_hz(sp['rolloff_median_hz'])}, "
-               f"flatness {sp['flatness_median']:.3f}. Energy by band: "
+               f"flatness {'?' if sp['flatness_median'] is None else format(sp['flatness_median'], '.3f')}. Energy by band: "
                + ", ".join(f"{k} {_pct(v)}" for k, v in bands.items()) + f" (most in {top})."
                + (" Noticeable content above 14 kHz." if bands.get("ultra", 0) > 0.05 else ""))
     if sp.get("timbral_motion_oct") is not None:

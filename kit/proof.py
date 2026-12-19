@@ -36,6 +36,26 @@ def strip_code(text: str) -> str:
     return re.sub(r"`[^`\n]*`", "``", text)
 
 
+def _dashes(part: str, last: bool) -> str:
+    # A dash ends a line only when the next character is a newline in the real text. Before a code span
+    # (last=False) the segment ends early, so the dash must become a comma, not vanish.
+    end = r"(?=\n|\Z)" if last else r"(?=\n)"
+    part = re.sub(r"[ \t]*—[ \t]*" + end, "", part)     # a dash at a line end just goes
+    return re.sub(r"[ \t]*—[ \t]*", ", ", part)
+
+
+def fix_dashes(text: str) -> str:
+    """Em dashes turned into commas, but not inside front matter, code blocks or inline code (as check() sees it)."""
+    keep = re.compile(r"\A---\n.*?\n---\n|```.*?```|`[^`\n]*`", re.S)
+    out, pos = [], 0
+    for m in keep.finditer(text):
+        out.append(_dashes(text[pos:m.start()], last=False))
+        out.append(m.group(0))
+        pos = m.end()
+    out.append(_dashes(text[pos:], last=True))
+    return "".join(out)
+
+
 def sentences(par: str) -> list[str]:
     par = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", par)
     return [s.strip() for s in re.split(r"(?<=[.!?])\s+(?=[A-Z\"'‘“(])", par) if s.strip()]
@@ -149,7 +169,7 @@ def main(argv=None) -> int:
     if not stop and not look:
         print("Clean.")
     if a.fix_dashes:
-        fixed = re.sub(r"\s*—\s*", ", ", text)
+        fixed = fix_dashes(text)
         out = p.with_suffix(".fixed" + p.suffix)
         out.write_text(fixed, encoding="utf-8")
         print(f"\nWrote {out.name} with each em dash turned into a comma. Read it: a colon, full stop or "

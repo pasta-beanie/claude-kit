@@ -1,4 +1,11 @@
+import contextlib
+import io
+import json
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from kit import drop
 
@@ -20,6 +27,87 @@ class DropTest(unittest.TestCase):
         self.assertEqual((i["kind"], i["url"], i["text"]), ("idea", "", "sonify EEG alpha into the Pi radio"))
         # a link inside an idea text is still a link item, with Ben's words kept
         self.assertEqual(drop.parse("idea: like https://example.org but for sound")["kind"], "link")
+
+    def test_link_keeps_its_own_closing_bracket(self):
+        self.assertEqual(drop.parse("https://en.wikipedia.org/wiki/Python_(programming_language)")["url"],
+                         "https://en.wikipedia.org/wiki/Python_(programming_language)")
+
+    def test_command_words_inside_text_are_queued(self):
+        tmp = Path(tempfile.mkdtemp())
+        with mock.patch.object(drop, "DIR", tmp), mock.patch.object(drop, "QUEUE", tmp / "q.jsonl"), \
+                mock.patch.object(drop, "IO_LOCK", tmp / "io.lock"), mock.patch.object(drop, "kick"):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(drop.main(["list", "of", "ideas", "for", "the", "Pi"]), 0)
+        items = [json.loads(l) for l in (tmp / "q.jsonl").read_text().splitlines()]
+        self.assertEqual([i["text"] for i in items], ["list of ideas for the Pi"])
+
+    def test_job_idea_uses_the_job_board_add(self):
+        item = drop.parse("idea: a patch for the Pi radio", source="mac")
+        a = {"title": "Pi radio patch", "summary": "S", "type": "idea", "tell": "L",
+             "job": {"text": "build it", "goal": "money", "expect": "3 sales"}}
+        calls = []
+
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, stdout="J7 [proposed] Pi radio patch\n", stderr="")
+        with mock.patch.object(drop.subprocess, "run", side_effect=fake_run):
+            extra = drop.file_it(item, a)
+        job_cmd = calls[1]
+        self.assertEqual(Path(job_cmd[1]).parts[-3:], (".claude", "scripts", "jobs.py"))
+        self.assertEqual(job_cmd[2], "add")
+        self.assertIn("--done-when", job_cmd)
+        self.assertNotIn("--ben", job_cmd)  # Ben's yes is still needed
+        self.assertIn("(job 7)", extra)
+
+    def test_unreadable_queue_line_keeps_the_rest(self):
+        tmp = Path(tempfile.mkdtemp())
+        q = tmp / "q.jsonl"
+        q.write_text('{"id": "aa", "status": "waiting"}\n{"id": "bb", "sta\n')
+        with mock.patch.object(drop, "DIR", tmp), mock.patch.object(drop, "QUEUE", q), \
+                mock.patch.object(drop, "IO_LOCK", tmp / "io.lock"):
+            self.assertEqual([i["id"] for i in drop.read()], ["aa"])
+            self.assertEqual(drop.add({"id": "cc", "status": "waiting"}), 2)
+            with self.assertRaises(ValueError):
+                drop.update("aa", status="done")  # must not rewrite the file and lose the torn line
+        self.assertIn('"sta\n', q.read_text())
+
+    def test_new_drop_starts_its_own_line_after_a_torn_append(self):
+        tmp = Path(tempfile.mkdtemp())
+        q = tmp / "q.jsonl"
+        q.write_text('{"id": "aa", "status": "waiting"}\n{"id": "bb", "sta')  # no final newline
+        with mock.patch.object(drop, "DIR", tmp), mock.patch.object(drop, "QUEUE", q), \
+                mock.patch.object(drop, "IO_LOCK", tmp / "io.lock"):
+            self.assertEqual(drop.add({"id": "cc", "status": "waiting"}), 2)
+            self.assertEqual([i["id"] for i in drop.read()], ["aa", "cc"])  # cc is not glued to bb
+            self.assertEqual(drop.load()[1], 1)
+
+    def test_torn_line_during_a_pickup_still_tells_the_phone(self):
+        tmp = Path(tempfile.mkdtemp())
+        q = tmp / "q.jsonl"
+        q.write_text('{"id": "aa", "status": "waiting", "kind": "idea", "url": "", "text": "t"}\n')
+
+        def tear(item):
+            q.write_text(q.read_text() + '{"id": "bb", "sta\n')
+            raise ValueError("no answer")
+        with mock.patch.object(drop, "DIR", tmp), mock.patch.object(drop, "QUEUE", q), \
+                mock.patch.object(drop, "PICK_LOCK", tmp / "pick.lock"), \
+                mock.patch.object(drop, "IO_LOCK", tmp / "io.lock"), mock.patch.object(drop, "LOG", tmp / "log"), \
+                mock.patch.object(drop, "notify") as note, mock.patch.object(drop, "ask_haiku", tear):
+            drop.pick()
+        self.assertIn("Couldn't pick up", note.call_args[0][0])
+
+    def test_pickup_refusal_tells_the_phone(self):
+        tmp = Path(tempfile.mkdtemp())
+        q = tmp / "q.jsonl"
+        q.write_text('{"id": "aa", "status": "waiting"}\n{"id": "bb", "sta\n')
+        with mock.patch.object(drop, "DIR", tmp), mock.patch.object(drop, "QUEUE", q), \
+                mock.patch.object(drop, "PICK_LOCK", tmp / "pick.lock"), \
+                mock.patch.object(drop, "IO_LOCK", tmp / "io.lock"), \
+                mock.patch.object(drop, "notify") as note, mock.patch.object(drop, "ask_haiku") as ask:
+            self.assertEqual(drop.pick(), 0)
+        ask.assert_not_called()  # Haiku never runs on a queue it cannot rewrite
+        self.assertIn("hand fix", note.call_args[0][0])
+        self.assertIn('"waiting"', q.read_text())
 
     def test_empty_drop_refused(self):
         with self.assertRaises(ValueError):

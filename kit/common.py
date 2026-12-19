@@ -9,6 +9,11 @@ WORKSPACE = Path(os.environ.get("CLAUDE_WORKSPACE") or Path.home() / "Documents"
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".cache", "site-packages", ".next", "dist", "build"}
 
 
+def inside_workspace(path) -> bool:
+    """True for the workspace folder or anything under it. A plain string prefix also matches a sibling such as claude-old."""
+    return bool(path) and (Path(path) == WORKSPACE or WORKSPACE in Path(path).parents)
+
+
 def run(cmd: list[str], cwd=None, timeout: float = 20) -> str:
     """Output of a command, or '' if it fails. Never raises."""
     try:

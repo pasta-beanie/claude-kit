@@ -15,10 +15,10 @@ CORTEX = """# Cortex
 - not this
 """
 
-JOBS = """  id  state      model/effort    tries  repo               title
-   1  landed     haiku/high          0  brain              Eval thing
-  19  planning   opus/medium         1  .claude            Research: patterns
-  22  queued     haiku/low           0  .claude            Job outcomes feed waste.py
+JOBS = """[{"id": "J1", "state": "ready", "title": "Eval thing"},
+{"id": "J12", "state": "landed", "title": "Old thing"},
+{"id": "J19", "state": "proposed", "title": "Research: patterns"},
+{"id": "J22", "state": "doing", "title": "Job outcomes feed waste.py"}]
 """
 
 
@@ -29,8 +29,12 @@ class CallTest(unittest.TestCase):
         self.assertEqual(call.section(CORTEX, "Missing"), [])
 
     def test_open_jobs(self):
-        self.assertEqual(call.open_jobs(JOBS), ["job 19 [planning] Research: patterns",
-                                                "job 22 [queued] Job outcomes feed waste.py"])
+        self.assertEqual(call.open_jobs(JOBS), ["J1 [ready] Eval thing", "J19 [proposed] Research: patterns",
+                                                "J22 [doing] Job outcomes feed waste.py"])
+        self.assertEqual(call.open_jobs('[{"id": "J12", "state": "landed", "title": "Old thing"}]'), [])
+
+    def test_failed_command_is_not_an_empty_board(self):
+        self.assertIsNone(call._run(["python3", "-c", "import sys; sys.exit(3)"]))
 
     def test_sheet_and_caption(self):
         sheet = call.build_sheet("voice calls", ["q1"], [], "15 Dec")

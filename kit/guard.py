@@ -54,7 +54,7 @@ TELEGRAM = re.compile(r"(?<!\d)\d{6,12}:([A-Za-z0-9_-]{30,})")
 # tokens); Cloudflare API tokens are 40. A run inside a longer base64 blob, a path or a dotted name does not count,
 # and it must look like random bytes (looks_random), so long names and git hashes pass. bin/sync has the same rule.
 BARE_TOKEN = re.compile(r"(?<![A-Za-z0-9_+/.-])[A-Za-z0-9_-]{40,64}(?![A-Za-z0-9_+/=.-])")
-ASSIGN = re.compile(r"""(?i)\b(password|passwd|secret|api[_-]?key|auth[_-]?token|access[_-]?token|client[_-]?secret)\b"""
+ASSIGN = re.compile(r"""(?i)(?<![a-z])(password|passwd|secret|api[_-]?key|auth[_-]?token|access[_-]?token|client[_-]?secret)\b"""
                     r"""\s*[:=]\s*['"]([^'"\s]{8,})['"]""")
 PLACEHOLDER = re.compile(r"(?i)(x{4,}|your|example|changeme|placeholder|dummy|test|<|\$\{|\{\{|os\.environ|getenv)")
 
@@ -102,6 +102,21 @@ def visibility(repo: Path) -> str:
         return "unknown"
 
 
+def unpushed(repo: Path) -> tuple[list[str], str]:
+    """The git log arguments that select the commits not yet pushed, and a sentence saying so."""
+    up = git(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").strip()
+    if up:
+        return [f"{up}..HEAD"], f"commits not yet on {up}"
+    return ["HEAD", "--not", "--remotes"], "every commit on this branch (it has no upstream yet)"
+
+
+def added_lines(repo: Path, rng: list[str]) -> list[str]:
+    """Every line the commits in rng add, as git log -p shows them (bin/sync's check_outgoing reads the same)."""
+    import subprocess
+    r = subprocess.run(["git", "-C", str(repo), "log", "-p", "--no-color", "--format=", *rng], capture_output=True)
+    return [line[1:] for line in r.stdout.decode(errors="ignore").splitlines() if line.startswith("+")]
+
+
 def outgoing(repo: Path, everything: bool, staged: bool = False) -> tuple[dict[str, str], str]:
     """{path: object spec to read it from} and a sentence saying what was checked."""
     if staged:
@@ -110,14 +125,9 @@ def outgoing(repo: Path, everything: bool, staged: bool = False) -> tuple[dict[s
         files = git(repo, "ls-files", "-z").split("\0")
         return {f: f"HEAD:{f}" for f in files if f}, "every tracked file"
     files: dict[str, str] = {}
-    up = git(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").strip()
-    if up:
-        rng, what = f"{up}..HEAD", f"commits not yet on {up}"
-    else:
-        rng, what = "HEAD", "every commit on this branch (it has no upstream yet)"
-        rng = "HEAD --not --remotes"
+    rng, what = unpushed(repo)
     if git(repo, "rev-parse", "--verify", "-q", "HEAD").strip():
-        args = ["log", "--format=", "--name-only", "--diff-filter=AM", "-z"] + rng.split()
+        args = ["log", "--format=", "--name-only", "--diff-filter=AM", "-z"] + rng
         for f in git(repo, *args).replace("\n", "\0").split("\0"):
             if f:
                 files[f] = f"HEAD:{f}"
@@ -171,6 +181,14 @@ def check(repo: Path, everything: bool, staged: bool = False) -> tuple[list[str]
             m = ASSIGN.search(line)
             if m and not PLACEHOLDER.search(m.group(2)) and not PLACEHOLDER.search(line):
                 look.append(f"{f}:{n}: {m.group(1)} set to a literal {mask(m.group(2))}")
+    if not everything and not staged:
+        # A secret committed and removed again is still in the history that a push sends: scan what the commits add.
+        for line in added_lines(repo, unpushed(repo)[0]):
+            for name, rx in TOKENS:
+                m = rx.search(line)
+                if m:
+                    stop.append(f"an unpushed commit: {name} {mask(m.group(0))}")
+            stop += [f"an unpushed commit: {name} {mask(found)}" for name, found in shaped_secrets(line)]
     return stop, look, what, vis, len(files)
 
 

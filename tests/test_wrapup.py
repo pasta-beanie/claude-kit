@@ -1,10 +1,31 @@
 """wrapup's brain reminder. Run from the kit: PYTHONPATH=. .venv/bin/python -m unittest tests.test_wrapup"""
 import io
+import subprocess
+import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
+from pathlib import Path
 from unittest import mock
 
-from kit import wrapup
+from kit import checkup, wrapup
+
+
+def git(repo, *args):
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+
+def commit(repo, name):
+    (repo / name).write_text(name + "\n")
+    git(repo, "add", "-A")
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", name)
+
+
+def in_workspace(ws):
+    """Point every kit module at a throwaway workspace folder."""
+    stack = ExitStack()
+    for module in ("common", "wrapup", "repos", "checkup"):
+        stack.enter_context(mock.patch(f"kit.{module}.WORKSPACE", ws))
+    return stack
 
 
 class BrainReminderTests(unittest.TestCase):
@@ -62,6 +83,59 @@ class BrainReminderTests(unittest.TestCase):
         text = self.wrapup_output("")
         self.assertTrue(text.rstrip().endswith('brain capture -t lesson "..."'))
         self.assertNotIn("capture(s) already wait", text)
+
+
+class WorkspaceEdges(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.ws = self.tmp / "ws"
+
+    def test_a_branch_with_no_upstream_is_not_called_tidy(self):
+        repo = self.ws / "proj"
+        repo.mkdir(parents=True)
+        git(repo, "init", "-q", "-b", "main")
+        commit(repo, "a.txt")
+        git(repo, "remote", "add", "origin", str(self.tmp / "remote.git"))
+        git(repo, "checkout", "-q", "-b", "feature")
+        commit(repo, "b.txt")
+        with in_workspace(self.ws), mock.patch("kit.wrapup.brain_inbox", return_value=""), \
+                mock.patch("kit.checkup.listening", return_value=[]), mock.patch("kit.checkup.processes", return_value=[]), \
+                redirect_stdout(io.StringIO()) as out:
+            wrapup.main([str(repo)])
+        self.assertNotIn("All tidy.", out.getvalue())
+        self.assertIn("!!  branch feature has no upstream, so its commits are not on GitHub", out.getvalue())
+
+    def test_a_fresh_branch_with_nothing_new_is_not_called_unpushed(self):
+        repo = self.ws / "proj"
+        repo.mkdir(parents=True)
+        git(repo, "init", "-q", "-b", "main")
+        commit(repo, "a.txt")
+        git(repo, "remote", "add", "origin", str(self.tmp / "remote.git"))
+        git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(repo, "checkout", "-q", "-b", "feature")
+        with in_workspace(self.ws), mock.patch("kit.wrapup.brain_inbox", return_value=""), \
+                mock.patch("kit.checkup.listening", return_value=[]), mock.patch("kit.checkup.processes", return_value=[]), \
+                redirect_stdout(io.StringIO()) as out:
+            wrapup.main([str(repo)])
+        self.assertNotIn("has no upstream, so its commits are not on GitHub", out.getvalue())
+        self.assertIn("ok  no upstream to compare with", out.getvalue())
+
+    def test_a_listener_in_a_sibling_folder_is_not_the_workspace(self):
+        sibling = self.tmp / "ws-old" / "app"
+        sibling.mkdir(parents=True)
+        self.ws.mkdir()
+        listener = [{"port": 8000, "pid": 5, "command": "python", "cwd": str(sibling), "running": "1:00"}]
+        with in_workspace(self.ws), mock.patch("kit.checkup.listening", return_value=listener), \
+                mock.patch("kit.checkup.processes", return_value=[]), mock.patch("kit.wrapup.brain_inbox", return_value=""), \
+                redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(wrapup.main([str(self.ws)]), 0)
+        self.assertNotIn("port 8000", out.getvalue())
+
+    def test_a_process_in_a_sibling_folder_is_not_listed_as_the_workspace(self):
+        procs = [{"pid": 7, "name": "python", "args": f"python {self.tmp}/ws-old/run.py"},
+                 {"pid": 8, "name": "python", "args": f"python {self.ws}/run.py"}]
+        with in_workspace(self.ws):
+            self.assertEqual([p["pid"] for p in checkup.workspace_procs(procs)], [8])
 
 
 if __name__ == "__main__":
