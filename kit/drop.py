@@ -49,6 +49,7 @@ WORKSPACE = HOME / "Documents" / "claude"
 KIT = Path(__file__).resolve().parent.parent
 BRAIN = HOME / ".local" / "bin" / "brain"
 JOBS = WORKSPACE / ".claude" / "scripts" / "jobs.py"
+LINK_BOARD = HOME / ".claude" / "link-board" / "state.json"  # there: links sent by phone get their job on that board, after Ben's yes
 
 MODEL, EFFORT = "haiku", "medium"  # helper job: cheapest model (hard rule)
 RUN_LIMIT = 15 * 60
@@ -339,6 +340,8 @@ def file_it(item: dict, a: dict) -> str:
     body += f"Ben's words when he dropped it ({item['at']}, {item['source']}): {item['text']}"
     subprocess.run([str(BRAIN), "capture", "-t", a["type"], "--by", "agent/drop"], input=body, text=True,
                    cwd=WORKSPACE, capture_output=True, check=True, timeout=120)
+    if item["url"] and item["source"] == "telegram" and LINK_BOARD.exists():
+        return " It goes on the Link Board next."
     job = a.get("job")
     if not job:
         return ""

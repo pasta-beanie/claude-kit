@@ -41,6 +41,13 @@ class DropTest(unittest.TestCase):
         items = [json.loads(l) for l in (tmp / "q.jsonl").read_text().splitlines()]
         self.assertEqual([i["text"] for i in items], ["list of ideas for the Pi"])
 
+    def test_a_link_from_the_phone_leaves_its_job_to_the_link_board(self):
+        item = drop.parse("https://example.org/a", source="telegram")
+        a = {"title": "T", "summary": "s", "type": "source", "tell": "t", "job": {"text": "build it", "expect": "3 sales"}}
+        with mock.patch.object(drop.subprocess, "run") as ran, mock.patch.object(drop, "LINK_BOARD", Path(__file__)):
+            self.assertIn("Link Board", drop.file_it(item, a))
+        self.assertEqual(ran.call_count, 1)  # the brain note only, no job
+
     def test_job_idea_uses_the_job_board_add(self):
         item = drop.parse("idea: a patch for the Pi radio", source="mac")
         a = {"title": "Pi radio patch", "summary": "S", "type": "idea", "tell": "L",
