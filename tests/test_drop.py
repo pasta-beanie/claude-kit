@@ -88,7 +88,7 @@ class DropTest(unittest.TestCase):
                 mock.patch.object(drop, "ask_haiku", return_value={"title": "T", "tell": "L"}), \
                 mock.patch.object(drop, "file_it", return_value=""):
             self.assertEqual(drop.pick(), 1)
-            told.assert_called_once_with("Filed: L", "")
+            told.assert_called_once_with("Filed: L", "mac")
             q.write_text('{"id": "ab", "sta')
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 drop.main(["list"])
