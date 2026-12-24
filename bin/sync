@@ -200,7 +200,9 @@ sync_repo() {   # runs inside a subshell, already cd'd into the repo
   if [ -z "$(git status --porcelain)" ]; then
     # fetch, then rebase onto the upstream by name: `git pull` reads FETCH_HEAD, and two syncs fetching the same
     # repo at once can leave it listing the branch twice ("Cannot rebase onto multiple branches", 16 Dec 2026).
-    if ! out="$(git fetch -q 2>&1 && git rebase --autostash -q '@{u}' 2>&1)"; then
+    # With nothing new on GitHub there is nothing to rebase onto, and rebasing anyway rewrites local merges: branches
+    # started from them no longer meet main (24 Dec 2026).
+    if ! out="$(git fetch -q 2>&1 && { git merge-base --is-ancestor '@{u}' HEAD || git rebase --autostash -q '@{u}' 2>&1; })"; then
       if mid_operation; then
         files="$(git diff --name-only --diff-filter=U)"
         if ! git rebase --abort >/dev/null 2>&1; then

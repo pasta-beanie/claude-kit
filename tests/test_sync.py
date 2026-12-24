@@ -70,6 +70,18 @@ class Workspace(unittest.TestCase):
         code, out = self.sync()
         self.assertEqual((code, self.unpushed(), git(self.ws, "status", "--porcelain")), (0, 0, ""), out)
 
+    def test_local_merges_keep_their_commits_when_github_has_nothing_new(self):
+        """24 Dec 2026: sync rebased with nothing to pull, which flattened merged worker branches under running jobs."""
+        git(self.ws, "checkout", "-q", "-b", "job")
+        (self.ws / "job.txt").write_text("done\n")
+        git(self.ws, "add", "-A")
+        git(self.ws, "commit", "-q", "-m", "job")
+        git(self.ws, "checkout", "-q", "main")
+        git(self.ws, "merge", "-q", "--no-ff", "--no-edit", "job")
+        merged = git(self.ws, "rev-parse", "HEAD")
+        code, out = self.sync()
+        self.assertEqual((code, self.unpushed(), git(self.ws, "rev-parse", "HEAD")), (0, 0, merged), out)
+
     def test_a_branch_listed_twice_in_fetch_head_still_pulls(self):
         """16 Dec 2026: two syncs fetching one repo at once left FETCH_HEAD naming main twice, and `git pull`
         then failed with 'Cannot rebase onto multiple branches' in six repos."""
