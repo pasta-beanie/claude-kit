@@ -3,6 +3,10 @@
   tell "Render finished: 12 stills in out/stills"
   echo "long report" | tell -              read the message from stdin
   tell --voice "Your render is done"      send it as a voice note in Ben's Kokoro voice
+  tell --wake "..."                       with a sound even at night; only for an alert that may wake him
+
+From 23:00 to 07:00 every message arrives without a sound (24 Dec 2026), so Telegram can be let through a phone's
+sleep mode for the one alert that matters. --wake also skips the 30 s gap: an alert is never refused for a chatty agent.
 
 Ben (14 Dec 2026): "you can call me whenever you want". Bots can't place calls, so --voice is the call:
 a voice note that buzzes his phone. Kokoro runs offline from ~/.venvs/synestharium-voice; if it fails,
@@ -27,6 +31,7 @@ from pathlib import Path
 CONFIG = Path.home() / ".claude" / "agent-os" / "telegram.json"
 STAMP = Path.home() / ".claude" / "agent-os" / "tell-last"
 GAP = 30
+QUIET = (23, 7)  # from, to
 LIMIT = 4000  # Telegram's cap is 4096
 VOICE_LIMIT = 600
 VOICE_PY = Path.home() / ".venvs" / "synestharium-voice" / "bin" / "python"
@@ -51,6 +56,10 @@ def too_soon(now: float, stamp: Path = STAMP) -> float:
     except (OSError, ValueError):
         return 0.0
     return max(0.0, GAP - (now - last))
+
+
+def silent(wake: bool, hour: int) -> bool:
+    return not wake and (hour >= QUIET[0] or hour < QUIET[1])
 
 
 def clip(text: str) -> str:
@@ -81,13 +90,14 @@ def multipart(fields: dict[str, str], name: str, filename: str, blob: bytes) -> 
     return b"".join(parts) + f"--{b}--\r\n".encode(), f"multipart/form-data; boundary={b}"
 
 
-def send(text: str, voice: bool = False, caption: str | None = None) -> int:
+def send(text: str, voice: bool = False, caption: str | None = None, wake: bool = False) -> int:
     """caption: for a voice note, text shown under it instead of the spoken words (used by `call ask`)."""
     cfg = config()
     if cfg is None:
         print("tell: Telegram isn't set up (~/.claude/agent-os/telegram.json)", file=sys.stderr)
         return 1
-    wait = too_soon(time.time())
+    wait = 0 if wake else too_soon(time.time())
+    quiet = "true" if silent(wake, time.localtime().tm_hour) else "false"
     if wait:
         print(f"tell: sent one under {GAP} s ago; try again in {wait:.0f} s", file=sys.stderr)
         return 2
@@ -99,10 +109,10 @@ def send(text: str, voice: bool = False, caption: str | None = None) -> int:
             if ogg is None:
                 print("tell: couldn't render the voice note", file=sys.stderr)
                 return 1
-            body, ctype = multipart({"chat_id": str(chat), "caption": clip(caption if caption is not None else text)[:1000]}, "voice", "claude.ogg", ogg.read_bytes())
+            body, ctype = multipart({"chat_id": str(chat), "disable_notification": quiet, "caption": clip(caption if caption is not None else text)[:1000]}, "voice", "claude.ogg", ogg.read_bytes())
         req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendVoice", data=body, headers={"Content-Type": ctype})
     else:
-        data = urllib.parse.urlencode({"chat_id": chat, "text": clip(text)}).encode()
+        data = urllib.parse.urlencode({"chat_id": chat, "text": clip(text), "disable_notification": quiet}).encode()
         req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=data)
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
@@ -122,14 +132,14 @@ def main(argv: list[str]) -> int:
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__)
         return 0 if argv else 1
-    voice = argv[0] == "--voice"
-    if voice:
-        argv = argv[1:]
+    voice = wake = False
+    while argv and argv[0] in ("--voice", "--wake"):
+        voice, wake, argv = voice or argv[0] == "--voice", wake or argv[0] == "--wake", argv[1:]
     text = sys.stdin.read() if argv == ["-"] else " ".join(argv)
     if not text.strip():
         print("tell: nothing to send", file=sys.stderr)
         return 1
-    return send(text, voice)
+    return send(text, voice, wake=wake)
 
 
 if __name__ == "__main__":

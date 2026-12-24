@@ -23,6 +23,20 @@ class TellTest(unittest.TestCase):
             self.assertEqual(tell.too_soon(1010, s), 20)
             self.assertEqual(tell.too_soon(1031, s), 0)
 
+    def test_nights_are_silent_unless_it_must_wake_him(self):
+        self.assertEqual([tell.silent(False, h) for h in (22, 23, 0, 6, 7)], [False, True, True, True, False])
+        self.assertFalse(any(tell.silent(True, h) for h in range(24)))
+
+    def test_flags(self):
+        seen = []
+        real, tell.send = tell.send, lambda text, voice=False, caption=None, wake=False: seen.append((text, voice, wake)) or 0
+        try:
+            for argv in (["hi", "there"], ["--wake", "up"], ["--voice", "--wake", "up"], ["say", "--wake"]):
+                tell.main(argv)
+        finally:
+            tell.send = real
+        self.assertEqual(seen, [("hi there", False, False), ("up", False, True), ("up", True, True), ("say --wake", False, False)])
+
     def test_clip(self):
         self.assertEqual(tell.clip("  hi "), "hi")
         self.assertLessEqual(len(tell.clip("x" * 9000)), tell.LIMIT)
