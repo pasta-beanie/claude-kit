@@ -88,11 +88,19 @@ class DropTest(unittest.TestCase):
                 mock.patch.object(drop, "ask_haiku", return_value={"title": "T", "tell": "L"}), \
                 mock.patch.object(drop, "file_it", return_value=""):
             self.assertEqual(drop.pick(), 1)
-            told.assert_called_once_with("Filed: L")
+            told.assert_called_once_with("Filed: L", "")
             q.write_text('{"id": "ab", "sta')
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 drop.main(["list"])
         self.assertIn("drop repair", out.getvalue())
+
+    def test_only_a_drop_from_the_bot_is_answered_there(self):
+        from kit import listen, tell
+        with mock.patch.object(listen, "say") as say, mock.patch.object(tell, "keep") as keep, mock.patch.object(tell, "config", return_value=("t", 1)):
+            drop.notify("Filed: x", "telegram")
+            self.assertEqual((say.call_count, keep.call_count), (1, 0))
+            drop.notify("Filed: x", "mac")
+            self.assertEqual((say.call_count, keep.call_count), (1, 1))
 
     def test_repair_moves_unreadable_lines_aside(self):
         tmp = Path(tempfile.mkdtemp())

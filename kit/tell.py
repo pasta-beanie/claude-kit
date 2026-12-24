@@ -187,6 +187,16 @@ def main(argv: list[str]) -> int:
     while argv and argv[0] in ("--voice", "--wake"):
         voice, wake, argv = voice or argv[0] == "--voice", wake or argv[0] == "--wake", argv[1:]
     text = sys.stdin.read() if argv == ["-"] else " ".join(argv)
+    if text == "--check":      # may this caller send, and does the bot answer? Nothing is sent.
+        cfg = config()
+        try:
+            urllib.request.urlopen(f"https://api.telegram.org/bot{cfg[0]}/getChat?chat_id={cfg[1]}", timeout=15).read()
+        except Exception as e:       # never the URL: it holds the token
+            print(f"tell: the bot does not answer ({type(e).__name__})")
+            return 1
+        ok = from_executive(callers())
+        print("tell: ready to send" if ok else "tell: the bot answers, but this caller is not the Executive")
+        return 0 if ok else 3
     if not text.strip():
         print("tell: nothing to send", file=sys.stderr)
         return 1

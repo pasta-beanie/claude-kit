@@ -270,9 +270,14 @@ def kick() -> None:
 
 # ---- the pickup ----
 
-def notify(text: str) -> None:
-    """One line to Ben's phone, through the same bot. Quiet if Telegram isn't set up."""
+def notify(text: str, source: str = "") -> None:
+    """The answer to a drop Ben sent the bot goes back to him there. Anything else goes to the Executive, which alone may start a
+    message to him (Ben, 24 Dec 2026). Quiet if Telegram isn't set up."""
     try:
+        if source != "telegram":
+            from kit import tell
+            tell.keep(text, ["the drop box"])
+            return
         from kit.listen import say
         from kit.tell import config
         cfg = config()
@@ -382,7 +387,7 @@ def pick() -> int:
                 a = ask_about_video(item) if item["kind"] in ("reel", "video") else ask_haiku(item)
                 extra = file_it(item, a)
                 update(item["id"], status="done", title=a["title"], done_at=time.strftime("%Y-%m-%d %H:%M:%S"))
-                notify(f"Filed: {a['tell']}{extra}")
+                notify(f"Filed: {a['tell']}{extra}", item.get("source", ""))
                 done += 1
             except Exception as e:
                 why = str(e)[:200] if isinstance(e, ValueError) else type(e).__name__
@@ -391,7 +396,7 @@ def pick() -> int:
                     update(item["id"], status="failed", error=why)
                 except ValueError:  # a bad queue line turned up meanwhile: the message below must still go out
                     pass
-                notify(f"Couldn't pick up your drop ({item['url'] or item['text'][:60]}): {why}. It's kept; `drop retry` on the Mac tries again.")
+                notify(f"Couldn't pick up your drop ({item['url'] or item['text'][:60]}): {why}. It's kept; `drop retry` on the Mac tries again.", item.get("source", ""))
 
 
 def main(argv: list[str]) -> int:
