@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -36,6 +37,28 @@ class TellTest(unittest.TestCase):
         finally:
             tell.send = real
         self.assertEqual(seen, [("hi there", False, False), ("up", False, True), ("up", True, True), ("say --wake", False, False)])
+
+    def test_only_the_executive_sends(self):
+        py, worker = "/Library/Python.app/Contents/MacOS/Python -B ", str(tell.SENDERS[0])
+        claude = "/Users/x/Library/Application Support/Claude/claude.app/Contents/MacOS/claude --args"
+        for above, sends in (([py + worker], True), (["/bin/bash x", py + str(tell.SENDERS[1]) + " run --timed"], True), (["zsh -c tell hi", claude], False),
+                             (["claude -p --input-format x", py + worker], False), ([py + "/x/standing.py run"], False), ([], False),
+                             (["/bin/zsh -c echo " + worker], False), ([py + worker + ".bak"], False)):
+            self.assertEqual(tell.from_executive(above), sends, above)
+        self.assertEqual((tell.from_executive(None), tell.from_executive(None, wake=True)), (False, True))
+
+    def test_everything_else_is_kept_for_the_executive_and_never_sent(self):
+        real = tell.INBOX, tell.callers, tell.config
+        with tempfile.TemporaryDirectory() as d:
+            tell.INBOX, tell.callers = Path(d) / "inbox", lambda: ["/bin/zsh -c x", "claude -p"]
+            tell.config = lambda: self.fail("it went on to send")
+            try:
+                self.assertEqual([tell.send("hello"), tell.send("spoken", voice=True, caption="shown"), tell.send("now", wake=True)], [0, 0, 0])
+            finally:
+                tell.INBOX, tell.callers, tell.config = real
+            kept = [json.loads(f.read_text()) for f in sorted((Path(d) / "inbox").glob("*.json"))]
+        self.assertEqual([k["text"] for k in kept], ["hello", "shown", "now"])
+        self.assertEqual(kept[0]["from"], "claude -p")
 
     def test_clip(self):
         self.assertEqual(tell.clip("  hi "), "hi")

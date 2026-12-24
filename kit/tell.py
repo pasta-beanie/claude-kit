@@ -1,4 +1,10 @@
-"""tell: send Ben a Telegram message from any Claude session or agent.
+"""tell: hand Ben a message. Only the Executive sends it to Telegram.
+
+Ben, 24 Dec 2026: "only the executive can message me on telegram." So a message from a session, an agent or a timer is kept in
+~/.claude/executive/inbox, where the Executive (executive/connector/worker.py) decides: a request for Ben's own yes goes to him, the
+rest waits for the morning briefing. Sent straight away: what the Executive's worker says itself, and the notice of the
+Link Board timer that this worker is dead. Replies to Ben's own messages come from kit/listen.py, not from here.
+Who is asking is read from the running programs, not from a flag. It stops a forgetful agent, not a determined program.
 
   tell "Render finished: 12 stills in out/stills"
   echo "long report" | tell -              read the message from stdin
@@ -19,6 +25,8 @@ At most one message per 30 s, so a looping agent can't flood him; a refused send
 from __future__ import annotations
 
 import json
+import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -30,6 +38,9 @@ from pathlib import Path
 
 CONFIG = Path.home() / ".claude" / "agent-os" / "telegram.json"
 STAMP = Path.home() / ".claude" / "agent-os" / "tell-last"
+INBOX = Path.home() / ".claude" / "executive" / "inbox"
+HOME = Path.home() / "Documents" / "claude"
+SENDERS = [HOME / "executive" / "connector" / "worker.py", HOME / "tools" / "link-board" / "links.py", HOME / "tools" / "link-board" / "revive.py"]
 GAP = 30
 QUIET = (23, 7)  # from, to
 LIMIT = 4000  # Telegram's cap is 4096
@@ -62,6 +73,43 @@ def silent(wake: bool, hour: int) -> bool:
     return not wake and (hour >= QUIET[0] or hour < QUIET[1])
 
 
+def callers() -> list[str] | None:
+    """The command lines above this program, nearest first, or None when they can't be read."""
+    try:
+        rows = subprocess.run(["/bin/ps", "-Ao", "pid=,ppid=,command="], capture_output=True, text=True, errors="replace", timeout=10).stdout
+        table = {int(a): (int(b), c) for a, b, c in (line.split(None, 2) for line in rows.splitlines() if len(line.split(None, 2)) == 3)}
+        out, pid = [], table[os.getpid()][0]
+        while pid > 1 and pid in table and len(out) < 60:
+            out.append(table[pid][1])
+            pid = table[pid][0]
+        return out
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+        return None
+
+
+def from_executive(above: list[str] | None, wake: bool = False) -> bool:
+    if above is None:
+        return wake      # an alert is never lost to a fault in this check
+    if any(re.search(r"(^|/)claude( |$)", c) for c in above):
+        return False     # a Claude session, also one the worker runs
+    return any(re.search(rf"python\S*( -\S+)* {re.escape(str(s))}( |$)", c, re.I) for c in above for s in SENDERS)
+
+
+def keep(text: str, above: list[str] | None) -> int:
+    """Hand the message to the Executive: one file each, whole or not at all."""
+    who = next((c for c in above or [] if not re.search(r"(^|/)(ba|z)?sh( |$)", c)), "unknown")
+    try:
+        INBOX.mkdir(parents=True, exist_ok=True)
+        name = INBOX / f"{time.time_ns()}-{uuid.uuid4().hex[:6]}"
+        name.with_suffix(".tmp").write_text(json.dumps({"at": time.time(), "text": clip(text), "from": who[:200], "folder": os.getcwd()}))
+        os.replace(name.with_suffix(".tmp"), name.with_suffix(".json"))
+    except OSError as e:
+        print(f"tell: could not hand it to the Executive ({type(e).__name__})", file=sys.stderr)
+        return 1
+    print("tell: handed to the Executive, which decides what reaches Ben. Nothing was sent to Telegram.")
+    return 0
+
+
 def clip(text: str) -> str:
     text = text.strip()
     return text if len(text) <= LIMIT else text[: LIMIT - 12] + " [...] (cut)"
@@ -92,6 +140,9 @@ def multipart(fields: dict[str, str], name: str, filename: str, blob: bytes) -> 
 
 def send(text: str, voice: bool = False, caption: str | None = None, wake: bool = False) -> int:
     """caption: for a voice note, text shown under it instead of the spoken words (used by `call ask`)."""
+    above = callers()
+    if not from_executive(above, wake):
+        return keep(caption or text, above)
     cfg = config()
     if cfg is None:
         print("tell: Telegram isn't set up (~/.claude/agent-os/telegram.json)", file=sys.stderr)
