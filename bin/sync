@@ -115,6 +115,12 @@ check_staged() {
     if printf '%s' "$base" | grep -qiE "$WIN_BAD"; then
       bad="$bad\n    name Windows can't use: $f"; continue
     fi
+    # A repo inside this one that .gitignore doesn't cover is staged as a gitlink: a bare pointer, no files. The
+    # other machine would get an empty folder. Real submodules (listed in .gitmodules) are fine.
+    if [ "$(git --literal-pathspecs ls-files -s -- "$f" | cut -d' ' -f1)" = 160000 ] \
+       && ! git config -f .gitmodules --get-regexp '\.path$' 2>/dev/null | cut -d' ' -f2- | grep -qxF -- "$f"; then
+      bad="$bad\n    a whole git repo, which would arrive as an empty folder: $f (add it to .gitignore, and a line to sync.conf)"; continue
+    fi
     size="$(git cat-file -s ":$f" 2>/dev/null || echo 0)"
     if [ "$size" -gt $((MAX_MB*1024*1024)) ]; then
       bad="$bad\n    over ${MAX_MB} MB: $f"; continue
@@ -132,13 +138,15 @@ check_staged() {
 # including a secret that a later commit deleted again (it would still be in the history).
 check_outgoing() {
   local bad="" f base
-  while IFS= read -r f; do
+  # -z: without it git quotes unusual paths ("caf\303\251/.env"), and the quote stuck to the name hid a .env.
+  while IFS= read -r -d '' f; do
+    f="${f#$'\n'}"
     [ -z "$f" ] && continue
     base="$(basename "$f")"
     if ! printf '%s' "$base" | grep -qiE "$SECRET_NAMES_OK" && printf '%s' "$base" | grep -qiE "$SECRET_NAMES"; then
       bad="$bad\n    secret-looking file name in an unpushed commit: $f"
     fi
-  done < <(git log --format= --name-only --diff-filter=ACMRT '@{u}..HEAD' | sort -u)
+  done < <(git log -z --format= --name-only --diff-filter=ACMRT '@{u}..HEAD')
   if git log -p --no-color --format= '@{u}..HEAD' | grep -aE '^\+' | grep -qaE -e "$SECRET_TEXT" \
      || git log -p --no-color --format= '@{u}..HEAD' | grep -aE '^\+' | shaped_secret; then
     bad="$bad\n    an unpushed commit contains something that looks like a key or token"
@@ -154,10 +162,17 @@ mid_operation() {
 }
 
 sync_repo() {   # runs inside a subshell, already cd'd into the repo
-  local name="$1" mode="$2" branch dirty out files ahead behind did="" label
+  local name="$1" mode="$2" branch dirty out files ahead behind did="" label how
+  # Before the branch check: a rebase stopped halfway leaves HEAD detached, and "detached HEAD" sent people the wrong way.
+  if mid_operation; then err "$name" "already in the middle of a rebase or merge; finish or abort it, then run sync again"; return; fi
   branch="$(git symbolic-ref --quiet --short HEAD)" || { err "$name" "not on a branch (detached HEAD); left alone"; return; }
   label="$name"; case "$branch" in main|master) ;; *) label="$name [$branch]" ;; esac
-  if mid_operation; then err "$label" "already in the middle of a rebase or merge; finish or abort it, then run sync again"; return; fi
+  # Unmerged files with no merge under way: a `git stash pop` that conflicted. `git add -A` would commit the markers.
+  if git status --porcelain | grep -qE '^(DD|AU|UD|UA|DU|AA|UU) '; then
+    err "$label" "has files with unresolved conflicts (a stash pop that clashed?); left alone. Resolve them, then run sync again"
+    git status --porcelain | grep -E '^(DD|AU|UD|UA|DU|AA|UU) ' | cut -c4- | sed 's/^/    conflict in: /'
+    return
+  fi
   git remote get-url origin >/dev/null 2>&1 || { err "$label" "has no remote called origin"; return; }
   git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1 || { err "$label" "branch $branch isn't linked to a branch on GitHub (git push -u origin $branch)"; return; }
 
@@ -202,11 +217,15 @@ sync_repo() {   # runs inside a subshell, already cd'd into the repo
     # repo at once can leave it listing the branch twice ("Cannot rebase onto multiple branches", 16 Dec 2026).
     # With nothing new on GitHub there is nothing to rebase onto, and rebasing anyway rewrites local merges: branches
     # started from them no longer meet main (24 Dec 2026).
-    if ! out="$(git fetch -q 2>&1 && { git merge-base --is-ancestor '@{u}' HEAD || git rebase --autostash -q '@{u}' 2>&1; })"; then
+    # When GitHub HAS something new and the local commits include merges, rebasing flattens them just the same, so
+    # merge instead: the merged branches stay part of main.
+    how=rebase; [ -n "$(git rev-list --merges -n 1 '@{u}..HEAD' 2>/dev/null)" ] && how=merge
+    if ! out="$(git fetch -q 2>&1 && { git merge-base --is-ancestor '@{u}' HEAD || \
+                { if [ "$how" = merge ]; then git merge -q --no-edit '@{u}' 2>&1; else git rebase --autostash -q '@{u}' 2>&1; fi; }; })"; then
       if mid_operation; then
         files="$(git diff --name-only --diff-filter=U)"
-        if ! git rebase --abort >/dev/null 2>&1; then
-          err "$label" "conflict, and the rebase could not be undone (is another git command running here?). Run: git -C \"$PWD\" rebase --abort"
+        if ! git "$how" --abort >/dev/null 2>&1; then
+          err "$label" "conflict, and the $how could not be undone (is another git command running here?). Run: git -C \"$PWD\" $how --abort"
           printf '%s\n' "$files" | sed 's/^/    conflict in: /'
           return
         fi
